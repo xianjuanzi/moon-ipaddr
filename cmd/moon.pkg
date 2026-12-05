@@ -1,0 +1,6 @@
+import {
+  "xianjuanzi/moon-ipaddr/ipaddr",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
