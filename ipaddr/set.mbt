@@ -133,7 +133,8 @@ pub fn intervals_to_networks(xs : Array[AddrInterval]) -> Array[Network] {
       out.push(Network::new(V6, 0, cur, iv.hi))
       continue
     }
-    while u128_cmp(cur, iv.hi) <= 0 {
+    let mut finished = false
+    while u128_cmp(cur, iv.hi) <= 0 && !finished {
       let mut p = 0
       let mut emitted = false
       while p <= width && !emitted {
@@ -145,8 +146,10 @@ pub fn intervals_to_networks(xs : Array[AddrInterval]) -> Array[Network] {
           let block_hi = u128_add(cur, block_mask)
           if u128_cmp(block_hi, iv.hi) <= 0 {
             out.push(Network::new(iv.version, p, cur, block_hi))
+            // A block ending at U128::max() has no successor. Stop instead
+            // of wrapping to zero, which would loop forever and grow memory.
             match u128_succ(block_hi) {
-              None => cur = u128_add(block_hi, U128::new(0, 1))
+              None => finished = true
               Some(next) => cur = next
             }
             emitted = true
@@ -338,6 +341,14 @@ test "CIDR parsing strictness matches ipaddress" {
   inspect(net_err("192.168.0.0/33"), content="true")
   inspect(net_err("::/129"), content="true")
   inspect(net_err("1.2.3.4/-1"), content="true")
+  inspect(network_to_string(net_ok("1.2.3.0/024")), content="1.2.3.0/24")
+  inspect(network_to_string(net_ok("::/00128")), content="::/128")
+  inspect(
+    network_to_string(net_ok("2001:db8::/00032")),
+    content="2001:db8::/32",
+  )
+  inspect(net_err("::/000000000000000000129"), content="true")
+  inspect(net_err("1.2.3.0/+24"), content="true")
 }
 
 ///|
@@ -400,6 +411,20 @@ test "large IPv6 prefixes split into minimal blocks" {
   let u = network_union([whole], [sub])
   inspect(u.length(), content="1")
   inspect(u[0].prefix, content="0")
+}
+
+///|
+/// Regression: an interval ending at U128::max() has no successor. Wrapping
+/// to zero used to loop forever and exhaust memory when splitting IPv6
+/// complements (e.g. ::/0 minus 2001:db8::/32).
+test "interval ending at U128 max terminates" {
+  let hi = net_ok("8000::/1")
+  let hi_sum = intervals_to_networks([network_interval(hi)])
+  inspect(hi_sum.length(), content="1")
+  inspect(hi_sum[0].prefix, content="1")
+  let comp = network_complement([net_ok("2001:db8::/32")], V6)
+  inspect(comp.length(), content="32")
+  inspect(comp[comp.length() - 1].prefix, content="1")
 }
 
 ///|

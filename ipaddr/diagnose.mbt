@@ -12,8 +12,20 @@ pub enum Relation {
 }
 
 ///|
-/// Classify the relation between two CIDR sets.
+/// Classify the relation between two CIDR sets. Empty sets are handled
+/// explicitly so that `[]` vs `[]` is Equal and `[]` is a Subset of any set.
 pub fn network_relation(a : Array[Network], b : Array[Network]) -> Relation {
+  let a_empty = a.length() == 0
+  let b_empty = b.length() == 0
+  if a_empty && b_empty {
+    return Equal
+  }
+  if a_empty {
+    return Subset
+  }
+  if b_empty {
+    return Superset
+  }
   let inter = network_intersection(a, b)
   if inter.length() == 0 {
     return Disjoint
@@ -88,4 +100,17 @@ test "network relation and diagnosis" {
   }
   let report = network_diagnose(a, b)
   inspect(report.contains("status   = SUPERSET"), content="true")
+  let empty : Array[Network] = []
+  match network_relation(empty, empty) {
+    Equal => inspect(true, content="true")
+    _ => inspect(false, content="true")
+  }
+  match network_relation(empty, a) {
+    Subset => inspect(true, content="true")
+    _ => inspect(false, content="true")
+  }
+  match network_relation(a, empty) {
+    Superset => inspect(true, content="true")
+    _ => inspect(false, content="true")
+  }
 }

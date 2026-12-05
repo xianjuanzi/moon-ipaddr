@@ -52,10 +52,13 @@ fn align_value(v : IPVersion, value : U128) -> U128 {
 }
 
 ///|
+/// Parse a decimal prefix length. Arbitrary leading zeroes are accepted,
+/// matching CPython `ipaddress` (e.g. `::/00128` is `::/128`). Accumulation
+/// is capped so a long run of digits cannot overflow Int32.
 fn parse_prefix(text : StringView) -> Result[Int32, String] {
   let t = text.to_owned()
-  if t.length() < 1 || t.length() > 3 {
-    return Err("prefix length must have 1 to 3 digits")
+  if t.length() == 0 {
+    return Err("prefix length must have at least one digit")
   }
   let mut value = 0
   for i = 0; i < t.length(); i = i + 1 {
@@ -63,7 +66,12 @@ fn parse_prefix(text : StringView) -> Result[Int32, String] {
     if ch < '0' || ch > '9' {
       return Err("prefix length contains a non-digit")
     }
-    value = value * 10 + (ch.to_int() - '0'.to_int())
+    if value <= 10000 {
+      value = value * 10 + (ch.to_int() - '0'.to_int())
+    }
+  }
+  if value > 10000 {
+    return Err("prefix length out of range")
   }
   Ok(value)
 }

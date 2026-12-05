@@ -108,29 +108,31 @@ pub fn u128_not(a : U128) -> U128 {
 }
 
 ///|
-/// Logical left shift by 0..127. Shift amounts are validated by callers:
+/// Logical left shift by 0..127. Shift amounts outside that range are
+/// clamped: non-positive amounts are identity, 128 and beyond yield zero.
 /// MoonBit's dynamic shift is modulo the word width, so shifting a UInt64
-/// by exactly 64 would silently become a no-op.
+/// by exactly 64 would silently become a no-op; the branches below avoid it.
 pub fn u128_shl(a : U128, n : Int32) -> U128 {
-  if n == 0 {
+  if n <= 0 {
     a
+  } else if n >= 128 {
+    U128::zero()
   } else if n < 64 {
     { hi: (a.hi << n) | (a.lo >> (64 - n)), lo: a.lo << n, }
   } else if n == 64 {
     { hi: a.lo, lo: 0, }
-  } else if n < 128 {
-    { hi: a.lo << (n - 64), lo: 0, }
   } else {
-    // 2^128 and beyond cannot be represented; callers must special-case.
-    U128::zero()
+    { hi: a.lo << (n - 64), lo: 0, }
   }
 }
 
 ///|
-/// Logical right shift by 0..127.
+/// Logical right shift by 0..127, clamped the same way as `u128_shl`.
 pub fn u128_shr(a : U128, n : Int32) -> U128 {
-  if n == 0 {
+  if n <= 0 {
     a
+  } else if n >= 128 {
+    U128::zero()
   } else if n < 64 {
     { hi: a.hi >> n, lo: (a.lo >> n) | (a.hi << (64 - n)), }
   } else if n == 64 {
@@ -194,6 +196,30 @@ pub struct IPAddr {
 ///|
 pub fn IPAddr::new(version : IPVersion, value : U128) -> IPAddr {
   { version, value, }
+}
+
+///|
+/// Parse a family tag accepted by the CLI (`v4`/`4` or `v6`/`6`).
+pub fn parse_ip_version(text : String) -> Result[IPVersion, String] {
+  match text {
+    "v4" | "4" => Ok(V4)
+    "v6" | "6" => Ok(V6)
+    _ => Err("version must be v4 or v6")
+  }
+}
+
+///|
+/// An IPv4-mapped IPv6 address has 80 zero bits followed by `ffff`.
+pub fn u128_is_ipv4_mapped(value : U128) -> Bool {
+  value.hi == 0 && value.lo >> 32 == 0xFFFF
+}
+
+///|
+pub fn ip_is_ipv4_mapped(addr : IPAddr) -> Bool {
+  match addr.version {
+    V4 => false
+    V6 => u128_is_ipv4_mapped(addr.value)
+  }
 }
 
 ///|
@@ -600,8 +626,13 @@ fn group_hex(value : Int32) -> String {
 
 ///|
 /// Render an IPv6 address using RFC 5952 canonical form: longest run of
-/// zero groups (length >= 2) is replaced by `::`, lowercase hex.
+/// zero groups (length >= 2) is replaced by `::`, lowercase hex. An
+/// IPv4-mapped address uses mixed notation (`::ffff:192.0.2.1`), matching
+/// CPython `ipaddress` and RFC 4291 section 2.5.5.2.
 pub fn ipv6_text(value : U128) -> String {
+  if u128_is_ipv4_mapped(value) {
+    return "::ffff:" + ipv4_text(U128::new(0, value.lo & 0xFFFFFFFF))
+  }
   let groups : Array[Int32] = []
   for i = 0; i < 8; i = i + 1 {
     let shift = (7 - i) * 16
@@ -683,11 +714,38 @@ test "IPv6 canonical rendering matches RFC 5952" {
     ("1:0:0:2:0:0:3:4", "1::2:0:0:3:4"),
     ("1:0:0:2:0:0:0:4", "1:0:0:2::4"),
     ("0:0:1:0:0:0:0:1", "0:0:1::1"),
-    ("::ffff:192.0.2.1", "::ffff:c000:201"),
+    ("::ffff:192.0.2.1", "::ffff:192.0.2.1"),
+    ("0:0:0:0:0:ffff:c000:201", "::ffff:192.0.2.1"),
+    ("::ffff:0.0.0.0", "::ffff:0.0.0.0"),
+    ("::ffff:255.255.255.255", "::ffff:255.255.255.255"),
+    ("::192.0.2.1", "::c000:201"),
   ]
   for (text, expected) in cases {
     inspect(ip_to_string(parse_ok(text)), content=expected)
   }
+}
+
+///|
+test "IPv4-mapped detection and shift clamping" {
+  inspect(ip_is_ipv4_mapped(parse_ok("::ffff:192.0.2.1")), content="true")
+  inspect(ip_is_ipv4_mapped(parse_ok("::ffff:0:192.0.2.1")), content="false")
+  inspect(ip_is_ipv4_mapped(parse_ok("192.0.2.1")), content="false")
+  inspect(
+    u128_to_hex(u128_shl(U128::new(0, 1), 128)),
+    content="00000000000000000000000000000000",
+  )
+  inspect(
+    u128_to_hex(u128_shl(U128::new(0, 1), -1)),
+    content="00000000000000000000000000000001",
+  )
+  inspect(
+    u128_to_hex(u128_shr(U128::max(), 128)),
+    content="00000000000000000000000000000000",
+  )
+  inspect(
+    u128_to_hex(u128_shr(U128::max(), -1)),
+    content="ffffffffffffffffffffffffffffffff",
+  )
 }
 
 ///|
