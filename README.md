@@ -16,11 +16,11 @@
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
 - **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；CIDR 集合自动聚合。
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable`。
-- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `demo`。
+- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `diagnose` / `demo`。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **14/14**。
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **15/15**。
 - 与 Python `ipaddress` 标准库差分对拍：
   - 地址解析 **1027/1027** 一致（合法二进制值 + 非法输入拒绝）。
   - CIDR 规范化与成员判定 **306/306** 一致。
@@ -38,6 +38,7 @@ moon run cmd -- parse ::ffff:192.0.2.1
 moon run cmd -- cidr 192.168.0.0/24
 moon run cmd -- check 192.168.0.5 192.168.0.0/24
 moon run cmd -- union "10.0.0.0/9,10.128.0.0/9" "10.0.0.0/8"
+moon run cmd -- diagnose "10.0.0.0/8,192.168.0.0/16" "10.1.0.0/16"
 moon run cmd -- demo
 ```
 
