@@ -2,7 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 ///|
+/// Parse a comma-separated CIDR set. A single `-` denotes the empty set,
+/// which lets the CLI exercise the empty-set relation semantics.
 fn net_set(text : String) -> Result[Array[@ipaddr.Network], String] {
+  if text == "-" {
+    return Ok([])
+  }
   let out : Array[@ipaddr.Network] = []
   for part in text.split(",").collect() {
     let t = part.to_owned()
@@ -22,6 +27,7 @@ fn help() -> Unit {
   )
   println("  cidr <address/prefix>         parse and canonicalise a CIDR")
   println("  check <address> <cidr>        membership test")
+  println("  (a CIDR set is comma-separated; `-` means the empty set)")
   println("  union <cidr,cidr> <cidr,..>   union of two CIDR sets")
   println("  inter <cidr,cidr> <cidr,..>   intersection of two CIDR sets")
   println("  diff <cidr,cidr> <cidr,..>    difference A \\ B")

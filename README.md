@@ -16,14 +16,15 @@
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
 - **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；IPv4-mapped 地址用混合记法 `::ffff:192.0.2.1`；CIDR 集合自动聚合。
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
-- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `demo`。
+- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
 
 ## 验证
 
 - `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **17/17**。
-- 与 Python `ipaddress` 标准库差分对拍，累计 **2229** 组、零分歧：
+- 与 Python `ipaddress` 标准库差分对拍，累计 **3029** 组、零分歧：
   - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
+  - 终审前复测：IPv6 渲染 400、空集/混合 family 关系分类 160、成员判定 240。
 - 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合均有常驻回归测试。
 - 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；库只处理纯地址值与网段。
 
