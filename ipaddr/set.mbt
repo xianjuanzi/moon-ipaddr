@@ -1,0 +1,435 @@
+// Copyright 2026 MoonBit Hackathon contributor
+// Licensed under the Apache License, Version 2.0.
+
+///|
+/// A CLOSED interval `[lo, hi]` over the 128-bit address space. Closed
+/// endpoints avoid representing 2^32 (IPv4 end) or 2^128 (IPv6 end), which
+/// cannot fit in U128. Every interval belongs to exactly one IP family.
+pub struct AddrInterval {
+  version : IPVersion
+  lo : U128
+  hi : U128
+}
+
+///|
+pub fn AddrInterval::new(
+  version : IPVersion,
+  lo : U128,
+  hi : U128,
+) -> AddrInterval {
+  { version, lo, hi, }
+}
+
+///|
+fn same_family(a : IPVersion, b : IPVersion) -> Bool {
+  match (a, b) {
+    (V4, V4) => true
+    (V6, V6) => true
+    _ => false
+  }
+}
+
+///|
+fn version_rank(v : IPVersion) -> Int32 {
+  match v {
+    V4 => 0
+    V6 => 1
+  }
+}
+
+///|
+fn interval_empty(iv : AddrInterval) -> Bool {
+  u128_cmp(iv.lo, iv.hi) > 0
+}
+
+///|
+fn interval_cmp(a : AddrInterval, b : AddrInterval) -> Int32 {
+  let ra = version_rank(a.version)
+  let rb = version_rank(b.version)
+  if ra != rb {
+    ra - rb
+  } else {
+    let c = u128_cmp(a.lo, b.lo)
+    if c != 0 {
+      c
+    } else {
+      u128_cmp(a.hi, b.hi)
+    }
+  }
+}
+
+///|
+fn sort_intervals(xs : Array[AddrInterval]) -> Unit {
+  for i = 1; i < xs.length(); i = i + 1 {
+    let key = xs[i]
+    let mut j = i - 1
+    while j >= 0 && interval_cmp(xs[j], key) > 0 {
+      xs[j + 1] = xs[j]
+      j = j - 1
+    }
+    xs[j + 1] = key
+  }
+}
+
+///|
+/// Normalise: drop empty intervals, sort, and merge overlapping or adjacent
+/// intervals of the same family.
+pub fn normalise_intervals(xs : Array[AddrInterval]) -> Array[AddrInterval] {
+  let cleaned : Array[AddrInterval] = []
+  for iv in xs {
+    if !interval_empty(iv) {
+      cleaned.push(iv)
+    }
+  }
+  sort_intervals(cleaned)
+  let out : Array[AddrInterval] = []
+  for iv in cleaned {
+    if out.length() == 0 {
+      out.push(iv)
+    } else {
+      let last = out[out.length() - 1]
+      if !same_family(last.version, iv.version) {
+        out.push(iv)
+      } else if u128_cmp(iv.hi, last.hi) <= 0 {
+        ()
+      } else {
+        let adjacent = match u128_succ(last.hi) {
+          None => false
+          Some(s) => u128_cmp(iv.lo, s) <= 0
+        }
+        if adjacent {
+          out[out.length() - 1] = AddrInterval::new(
+            last.version,
+            last.lo,
+            iv.hi,
+          )
+        } else {
+          out.push(iv)
+        }
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Convert a network to its closed interval.
+pub fn network_interval(net : Network) -> AddrInterval {
+  AddrInterval::new(net.version, net.start, net.end)
+}
+
+///|
+/// Split closed intervals into the minimal set of aligned CIDR blocks.
+pub fn intervals_to_networks(xs : Array[AddrInterval]) -> Array[Network] {
+  let out : Array[Network] = []
+  for iv in normalise_intervals(xs) {
+    let width = match iv.version {
+      V4 => 32
+      V6 => 128
+    }
+    let mut cur = iv.lo
+    // A whole-domain IPv6 interval is exactly ::/0 (2^128 cannot be stored).
+    if u128_eq(cur, U128::zero()) && u128_eq(iv.hi, U128::max()) {
+      out.push(Network::new(V6, 0, cur, iv.hi))
+      continue
+    }
+    while u128_cmp(cur, iv.hi) <= 0 {
+      let mut p = 0
+      let mut emitted = false
+      while p <= width && !emitted {
+        let host_bits = width - p
+        let block_size = u128_shl(U128::new(0, 1), host_bits)
+        let block_mask = u128_sub_one(block_size)
+        let aligned = u128_and(cur, block_mask)
+        if u128_eq(aligned, U128::zero()) {
+          let block_hi = u128_add(cur, block_mask)
+          if u128_cmp(block_hi, iv.hi) <= 0 {
+            out.push(Network::new(iv.version, p, cur, block_hi))
+            match u128_succ(block_hi) {
+              None => cur = u128_add(block_hi, U128::new(0, 1))
+              Some(next) => cur = next
+            }
+            emitted = true
+          }
+        }
+        p = p + 1
+      }
+      if !emitted {
+        panic()
+      }
+    }
+  }
+  out
+}
+
+///|
+pub fn networks_to_intervals(nets : Array[Network]) -> Array[AddrInterval] {
+  let parts : Array[AddrInterval] = []
+  for net in nets {
+    parts.push(network_interval(net))
+  }
+  normalise_intervals(parts)
+}
+
+///|
+fn intersect_intervals(a : AddrInterval, b : AddrInterval) -> AddrInterval? {
+  if !same_family(a.version, b.version) {
+    return None
+  }
+  let lo = if u128_cmp(a.lo, b.lo) >= 0 { a.lo } else { b.lo }
+  let hi = if u128_cmp(a.hi, b.hi) <= 0 { a.hi } else { b.hi }
+  if u128_cmp(lo, hi) > 0 {
+    None
+  } else {
+    Some(AddrInterval::new(a.version, lo, hi))
+  }
+}
+
+///|
+/// Union of two network sets, returned as canonical CIDR blocks.
+pub fn network_union(a : Array[Network], b : Array[Network]) -> Array[Network] {
+  let all = networks_to_intervals(a)
+  for iv in networks_to_intervals(b) {
+    all.push(iv)
+  }
+  intervals_to_networks(all)
+}
+
+///|
+/// Intersection of two network sets.
+pub fn network_intersection(
+  a : Array[Network],
+  b : Array[Network],
+) -> Array[Network] {
+  let parts : Array[AddrInterval] = []
+  let aset = networks_to_intervals(a)
+  let bset = networks_to_intervals(b)
+  for x in aset {
+    for y in bset {
+      match intersect_intervals(x, y) {
+        None => ()
+        Some(iv) => parts.push(iv)
+      }
+    }
+  }
+  intervals_to_networks(parts)
+}
+
+///|
+fn subtract_interval(x : AddrInterval, y : AddrInterval) -> Array[AddrInterval] {
+  if !same_family(x.version, y.version) {
+    return [x]
+  }
+  match intersect_intervals(x, y) {
+    None => [x]
+    Some(ov) => {
+      let out : Array[AddrInterval] = []
+      match u128_pred(ov.lo) {
+        None => ()
+        Some(left_hi) =>
+          if u128_cmp(x.lo, left_hi) <= 0 {
+            out.push(AddrInterval::new(x.version, x.lo, left_hi))
+          }
+      }
+      match u128_succ(ov.hi) {
+        None => ()
+        Some(right_lo) =>
+          if u128_cmp(right_lo, x.hi) <= 0 {
+            out.push(AddrInterval::new(x.version, right_lo, x.hi))
+          }
+      }
+      out
+    }
+  }
+}
+
+///|
+/// Difference A \ B as a canonical CIDR set.
+pub fn network_difference(
+  a : Array[Network],
+  b : Array[Network],
+) -> Array[Network] {
+  let bs = networks_to_intervals(b)
+  let parts : Array[AddrInterval] = []
+  for x in networks_to_intervals(a) {
+    let mut residual : Array[AddrInterval] = [x]
+    for y in bs {
+      let next : Array[AddrInterval] = []
+      for r in residual {
+        for piece in subtract_interval(r, y) {
+          next.push(piece)
+        }
+      }
+      residual = next
+    }
+    for r in residual {
+      parts.push(r)
+    }
+  }
+  intervals_to_networks(parts)
+}
+
+///|
+/// Complement of a network set within its own family (the whole domain).
+pub fn network_complement(
+  a : Array[Network],
+  version : IPVersion,
+) -> Array[Network] {
+  let whole = match version {
+    V4 => Network::new(V4, 0, U128::zero(), U128::new(0, 0xFFFFFFFF))
+    V6 => Network::new(V6, 0, U128::zero(), U128::max())
+  }
+  network_difference([whole], a)
+}
+
+///|
+/// Whether any address belongs to both sets.
+pub fn network_satisfiable(a : Array[Network], b : Array[Network]) -> Bool {
+  network_intersection(a, b).length() > 0
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+///|
+fn net_ok(text : String) -> Network {
+  match parse_network(text) {
+    Ok(v) => v
+    Err(_) => panic()
+  }
+}
+
+///|
+fn net_err(text : String) -> Bool {
+  match parse_network(text) {
+    Ok(_) => false
+    Err(_) => true
+  }
+}
+
+///|
+fn nets_text(nets : Array[Network]) -> String {
+  let parts : Array[String] = []
+  for net in nets {
+    let tag = match net.version {
+      V4 => "V4"
+      V6 => "V6"
+    }
+    parts.push("\{tag}/\{net.prefix}/\{u128_to_hex(net.start)}")
+  }
+  let mut out = ""
+  for i = 0; i < parts.length(); i = i + 1 {
+    if i > 0 {
+      out = out + " "
+    }
+    out = out + parts[i]
+  }
+  out
+}
+
+///|
+test "CIDR parsing strictness matches ipaddress" {
+  inspect(net_ok("192.168.0.0/24").prefix, content="24")
+  inspect(net_ok("0.0.0.0/0").prefix, content="0")
+  inspect(net_ok("::/0").prefix, content="0")
+  inspect(net_ok("2001:db8::/32").prefix, content="32")
+  inspect(net_err("192.168.0.1/24"), content="true")
+  inspect(net_err("192.168.0.0/33"), content="true")
+  inspect(net_err("::/129"), content="true")
+  inspect(net_err("1.2.3.4/-1"), content="true")
+}
+
+///|
+test "network contains and overlaps" {
+  let n = net_ok("192.168.0.0/24")
+  inspect(network_contains(n, parse_ok("192.168.0.0")), content="true")
+  inspect(network_contains(n, parse_ok("192.168.0.255")), content="true")
+  inspect(network_contains(n, parse_ok("192.168.1.0")), content="false")
+  inspect(network_contains(n, parse_ok("::ffff:192.168.0.1")), content="false")
+  inspect(network_overlaps(n, net_ok("192.168.0.128/25")), content="true")
+  inspect(network_overlaps(n, net_ok("192.168.1.0/24")), content="false")
+  inspect(network_subset(net_ok("192.168.0.128/25"), n), content="true")
+  inspect(network_subset(n, net_ok("192.168.0.128/25")), content="false")
+}
+
+///|
+test "network size" {
+  inspect(network_size_text(net_ok("192.168.0.0/24")), content="256")
+  inspect(network_size_text(net_ok("0.0.0.0/0")), content="4294967296")
+  inspect(network_size_text(net_ok("192.168.0.1/32")), content="1")
+  inspect(
+    network_size_text(net_ok("::/0")),
+    content="340282366920938463463374607431768211456",
+  )
+}
+
+///|
+test "summarise contiguous CIDRs" {
+  let nets = [net_ok("192.168.0.0/25"), net_ok("192.168.0.128/25")]
+  let sum = intervals_to_networks(networks_to_intervals(nets))
+  inspect(nets_text(sum), content="V4/24/000000000000000000000000c0a80000")
+}
+
+///|
+test "set union intersection difference" {
+  let a = [net_ok("10.0.0.0/8")]
+  let b = [net_ok("10.1.0.0/16")]
+  let u = network_union(a, b)
+  inspect(u.length(), content="1")
+  let i = network_intersection(a, b)
+  inspect(nets_text(i), content="V4/16/0000000000000000000000000a010000")
+  let d = network_difference(a, b)
+  // 10.0.0.0/8 minus 10.1.0.0/16 = 255 blocks of /16 collapsed to 8 blocks.
+  inspect(d.length(), content="8")
+  // 10.1.0.0/16 is wholly inside 10.0.0.0/8, so B \ A is empty.
+  let d2 = network_difference(b, a)
+  inspect(d2.length(), content="0")
+}
+
+///|
+/// Regression: IPv6 /15 block splitting used to hit an out-of-range shift
+/// (2^128) and exhaust memory. The whole-domain case is handled explicitly.
+test "large IPv6 prefixes split into minimal blocks" {
+  let n = net_ok("5228::/15")
+  let sum = intervals_to_networks([network_interval(n)])
+  inspect(sum.length(), content="1")
+  inspect(sum[0].prefix, content="15")
+  let whole = net_ok("::/0")
+  let sub = net_ok("2001:db8::/32")
+  let u = network_union([whole], [sub])
+  inspect(u.length(), content="1")
+  inspect(u[0].prefix, content="0")
+}
+
+///|
+/// Regression: normalise must absorb an interval fully covered by a prior
+/// one; otherwise union with ::/0 used to emit extra blocks.
+test "normalise absorbs covered intervals" {
+  let a = [net_ok("::/0")]
+  let b = [net_ok("2001:db8::/32"), net_ok("::1/128")]
+  let u = network_union(a, b)
+  inspect(u.length(), content="1")
+  inspect(network_size_text(u[0]) == network_size_text(a[0]), content="true")
+}
+
+///|
+test "set algebra laws on CIDR blocks" {
+  let a = [net_ok("10.0.0.0/8")]
+  let b = [net_ok("10.1.0.0/16")]
+  // idempotent
+  inspect(network_union(a, a).length(), content="1")
+  // empty intersection with disjoint set
+  let c = [net_ok("192.168.0.0/16")]
+  inspect(network_intersection(a, c).length(), content="0")
+  inspect(network_satisfiable(a, c), content="false")
+  // difference of subset is empty
+  inspect(network_difference(b, a).length(), content="0")
+  // complement of whole domain is empty
+  let comp = network_complement([net_ok("0.0.0.0/0")], V4)
+  inspect(comp.length(), content="0")
+  // complement of empty set is whole domain
+  let comp2 = network_complement([], V4)
+  inspect(comp2.length(), content="1")
+  inspect(comp2[0].prefix, content="0")
+}
