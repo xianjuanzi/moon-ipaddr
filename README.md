@@ -14,19 +14,18 @@
 - **统一表示**：128 位值 `U128`（两个 UInt64），IPv4 使用低 32 位，family 字段保证 IPv4 与 IPv4-mapped IPv6 不相等。
 - **CIDR 严格解析**：主机位非零被拒绝（与 Python `ipaddress` 默认 `strict=True` 一致），前缀范围按 family 校验。
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
-- **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；CIDR 集合自动聚合。
-- **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable`。
-- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `diagnose` / `demo`。
+- **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；IPv4-mapped 地址用混合记法 `::ffff:192.0.2.1`；CIDR 集合自动聚合。
+- **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
+- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `demo`。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **15/15**。
-- 与 Python `ipaddress` 标准库差分对拍：
-  - 地址解析 **1027/1027** 一致（合法二进制值 + 非法输入拒绝）。
-  - CIDR 规范化与成员判定 **306/306** 一致。
-  - 交集/差集 **240/240** 一致。
-  - 累计 **1573** 组差分，零分歧。
-- 穷举与回归：IPv6 全域 `::/0`、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合均有常驻回归测试。
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **17/17**。
+- 与 Python `ipaddress` 标准库差分对拍，累计 **2229** 组、零分歧：
+  - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
+  - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
+- 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合均有常驻回归测试。
+- 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；库只处理纯地址值与网段。
 
 ## 快速开始
 
@@ -38,6 +37,8 @@ moon run cmd -- parse ::ffff:192.0.2.1
 moon run cmd -- cidr 192.168.0.0/24
 moon run cmd -- check 192.168.0.5 192.168.0.0/24
 moon run cmd -- union "10.0.0.0/9,10.128.0.0/9" "10.0.0.0/8"
+moon run cmd -- complement 10.1.0.0/16 v4
+moon run cmd -- size ::/0
 moon run cmd -- diagnose "10.0.0.0/8,192.168.0.0/16" "10.1.0.0/16"
 moon run cmd -- demo
 ```
@@ -47,4 +48,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.1.0
+- 版本：0.2.0
