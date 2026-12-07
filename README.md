@@ -2,11 +2,16 @@
 
 > 2026 MoonBit 国产基础软件生态开源大赛 · 12 月赛季 · 新项目申报
 
-用 MoonBit 编写、零第三方依赖的 **IP 地址与 CIDR 集合代数库**。IPv4/IPv6 统一表示，提供严格解析、规范化渲染、CIDR 包含判定，以及并/交/差/补、聚合（summarise）、可满足性判定等集合运算。
+用 MoonBit 编写、零第三方依赖的 **IP 地址、CIDR 集合代数与有序网络策略分析库**。IPv4/IPv6 统一表示，提供严格解析、规范化渲染、并/交/差/补与聚合，以及现有同类库均未提供的一层能力：**有序 allow/deny 规则集的 first-match 审计**（死规则、遮蔽区间、冲突区域、生效集合、变更影响）。
 
-## 为什么不是重复实现
+## 与同类库的分工
 
-现有 MoonBit 生态中的地址库多停留在「解析单个地址 / 判断一个地址属于一个网段」。本项目的差异化在于把**网段本身当作集合元素**：任意CIDR集合可做集合运算并规范化为最小块集合，用于防火墙规则合并、安全组冲突检测、路由聚合、IP 白名单差集等场景。
+MoonBit 生态已有 `tc-adventureking/ipset`、`moonbitstack/moonip`、`bobzhang/ipaddr` 等库，解析与基础集合运算确实重叠，本项目不重复造这部分。差异在两层：
+
+1. **整族补集 + 集合关系诊断**：IPv4/IPv6 全域补集、五值关系分类、文本诊断报告，现有库未提供。
+2. **有序策略语义**：现有库是**无序集合代数**（ipset 文档明确写「不解释防火墙规则顺序」）。本项目把规则顺序与动作纳入模型，能算出被遮蔽的死规则及其精确区间——这是云安全组/防火墙误配置审计的核心能力。
+
+规则文件读取兼容 ipset 的行协议（每行一个 CIDR、`#` 注释、逗号分隔），现有 ipset 规则清单可直接读入并升级为有序策略，形成复用与扩展关系。完整逐项对照见 [DIFFERENTIATION.md](DIFFERENTIATION.md)。
 
 ## 核心能力
 
@@ -16,17 +21,19 @@
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
 - **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；IPv4-mapped 地址用混合记法 `::ffff:192.0.2.1`；CIDR 集合自动聚合。
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
-- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
+- **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_diagnose`。
+- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `policy` / `cases` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **17/17**。
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **21/21**。
 - 与 Python `ipaddress` 标准库差分对拍，累计 **3029** 组、零分歧：
   - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
   - 终审前复测：IPv6 渲染 400、空集/混合 family 关系分类 160、成员判定 240。
-- 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合均有常驻回归测试。
-- 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；库只处理纯地址值与网段。
+- **策略层差分 300 组**：随机有序规则集（含 IPv6、混合族、allow/deny 交叉、遮蔽与冲突）与独立 Python first-match 引擎逐维度对拍，零分歧。累计 **3329 组**。
+- 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合、死规则与变更影响均有常驻回归测试。
+- 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；库只处理纯地址值与网段；策略层默认动作固定为 deny，不解析防火墙规则中的端口与协议字段。
 
 ## 快速开始
 
@@ -41,6 +48,8 @@ moon run cmd -- union "10.0.0.0/9,10.128.0.0/9" "10.0.0.0/8"
 moon run cmd -- complement 10.1.0.0/16 v4
 moon run cmd -- size ::/0
 moon run cmd -- diagnose "10.0.0.0/8,192.168.0.0/16" "10.1.0.0/16"
+moon run cmd -- policy v4 "allow 10.0.0.0/8;deny 10.1.0.0/16;allow 192.168.0.0/24"
+moon run cmd -- cases
 moon run cmd -- demo
 ```
 
@@ -49,4 +58,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.2.0
+- 版本：0.3.0

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-07
+
+- 新增（`ipaddr/policy.mbt`）：有序规则集 first-match 策略审计——`Rule` / `PolicyAction` / `parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_diagnose`。这是现有同类库（ipset / moonip / bobzhang ipaddr）均未提供的一层能力。
+- 新增：规则文件解析兼容 ipset CLI 行协议（每行一个 CIDR、逗号分隔、`#` 注释），现有 ipset 规则清单可直接读入并升级为有序策略，建立复用与扩展关系。
+- 新增 CLI：`policy <v4|v6> <rule;rule;..>` 与 `cases`（两个可复现的安全组审计案例）。
+- 新增：`DIFFERENTIATION.md`，逐项能力对照、真实案例、生态价值与复用关系说明，回应初审驳回意见。
+- 验证：21/21 单元测试；新增 300 组有序规则策略差分（含 IPv6、混合族、遮蔽与冲突）与独立 Python first-match 引擎对拍，零分歧；累计 3329 组差分一致。
+- 定位调整：从「CIDR 集合代数库」扩展为「CIDR 集合代数与有序网络策略分析库」。
+
 ## [0.2.0] - 2026-12-05
 
 - 修复：IPv4-mapped IPv6 地址改为混合记法输出（`::ffff:192.0.2.1`），与 CPython `ipaddress` 及 RFC 4291 一致。

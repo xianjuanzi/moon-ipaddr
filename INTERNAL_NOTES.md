@@ -5,11 +5,13 @@
 - 许可证：Apache-2.0
 - 仓库：https://github.com/xianjuanzi/moon-ipaddr
 - GitHub ID：xianjuanzi
-- 版本：0.2.0
-- 核心差异：把 CIDR 网段当作集合元素，提供并/交/差/补与规范化聚合；不只是解析单个地址。
-- 使用场景：防火墙规则合并、安全组冲突检测、路由聚合、IP 白名单差集。
-- 测试：17 个单元测试；与 Python ipaddress 差分 3029 组（首轮 1573 + 复审 656 + 终审前复测 800）全部一致。
-- CLI：parse / cidr / check / union / inter / diff / summary / complement / size / diagnose / demo；CIDR 集合逗号分隔，`-` 表示空集。
-- 复审修复：IPv4-mapped 混合记法、前导零前缀、IPv6 补集死循环、移位钳制、空集关系、CLI 友好报错。
-- 已知边界：不支持带 zone id 的 IPv6 字面量（如 fe80::1%eth0）。
+- 版本：0.3.0
+- 核心差异（复审后）：现有同类库只做无序集合代数，本项目在其上补两层——① 整族补集 + 集合关系诊断；② 有序 allow/deny 规则的 first-match 策略审计（死规则/遮蔽区间/冲突区域/生效集合/变更影响）。
+- 复用关系：规则文件解析兼容 ipset CLI 行协议，现有 ipset 规则清单可直接读入升级；与 ipset/moonip 是分层互补而非重复竞争。
+- 使用场景：安全组/防火墙规则审计（找出永远不会生效的 deny 规则）、规则合并、路由聚合、IP 白名单差集。
+- 可复现案例：`moon run cmd -- cases`，案例 1 显示两条 deny 规则被前面的 allow 完全遮蔽。
+- 测试：21 个单元测试；与 Python 差分累计 3329 组（集合代数 3029 + 有序策略 300）全部一致。
+- CLI：parse / cidr / check / union / inter / diff / summary / complement / size / diagnose / policy / cases / demo；CIDR 集合逗号分隔，`-` 表示空集。
+- 复审修复（0.2.0）：IPv4-mapped 混合记法、前导零前缀、IPv6 补集死循环、移位钳制、空集关系、CLI 友好报错。
+- 已知边界：不支持带 zone id 的 IPv6 字面量（如 fe80::1%eth0）；策略层默认动作固定 deny，不解析端口与协议。
 - 原创性：全部实现与测试均为 MoonBit 独立编写，非移植项目。
