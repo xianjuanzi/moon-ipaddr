@@ -11,7 +11,9 @@ MoonBit 生态已有 `tc-adventureking/ipset`、`moonbitstack/moonip`、`bobzhan
 1. **整族补集 + 集合关系诊断**：IPv4/IPv6 全域补集、五值关系分类、文本诊断报告，现有库未提供。
 2. **有序策略语义**：现有库是**无序集合代数**（ipset 文档明确写「不解释防火墙规则顺序」）。本项目把规则顺序与动作纳入模型，能算出被遮蔽的死规则及其精确区间——这是云安全组/防火墙误配置审计的核心能力。
 
-规则文件读取兼容 ipset 的行协议（每行一个 CIDR、`#` 注释、逗号分隔），现有 ipset 规则清单可直接读入并升级为有序策略，形成复用与扩展关系。完整逐项对照见 [DIFFERENTIATION.md](DIFFERENTIATION.md)。
+规则文件读取兼容 ipset 的行协议（每行一个 CIDR、`#` 注释、逗号分隔），现有 ipset 规则清单可直接读入并升级为有序策略，形成复用与扩展关系。完整逐项对照见 [DIFFERENTIATION.md](DIFFERENTIATION.md)；设计决策、四后端实测、性能与诚实边界见 [TECHNICAL.md](TECHNICAL.md)。
+
+first-match 不是本项目自造的需求：Microsoft Azure NSG 与 AWS NACL 官方文档均明确「首个匹配规则生效、后续规则不再评估」，并警告拒绝规则写在宽泛允许规则之后会永久失效。本项目把这一运维经验变成 CIDR 层面可计算的结论。
 
 ## 核心能力
 
@@ -32,8 +34,9 @@ MoonBit 生态已有 `tc-adventureking/ipset`、`moonbitstack/moonip`、`bobzhan
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
   - 终审前复测：IPv6 渲染 400、空集/混合 family 关系分类 160、成员判定 240。
 - **策略层差分 300 组**：随机有序规则集（含 IPv6、混合族、allow/deny 交叉、遮蔽与冲突）与独立 Python first-match 引擎逐维度对拍，零分歧。累计 **3329 组**。
+- 四后端构建：`moon build` 的 native / wasm / wasm-gc / js 目标全部通过。
 - 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合、死规则与变更影响均有常驻回归测试。
-- 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；库只处理纯地址值与网段；策略层默认动作固定为 deny，不解析防火墙规则中的端口与协议字段。
+- 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；不支持对称差；库只处理纯地址值与网段；策略层默认动作固定为 deny，不解析防火墙规则中的端口与协议字段。完整边界披露见 [TECHNICAL.md](TECHNICAL.md)。
 
 ## 快速开始
 
@@ -58,4 +61,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.3.0
+- 版本：0.3.1

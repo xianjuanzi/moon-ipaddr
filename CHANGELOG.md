@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.1] - 2026-12-07
+
+- 强化初审复审材料：`DIFFERENTIATION.md` 增补 Microsoft Azure NSG 与 AWS NACL 官方文档原文引用，证明 first-match 语义与「拒绝规则被宽泛 allow 遮蔽」是两大云平台确认的真实生产缺陷，而非本项目自造需求。
+- 新增案例 3：ipset 行协议规则文件直接读入的可复现演示，作为复用关系的可执行证明。
+- 新增 `TECHNICAL.md`：闭区间 + U128 的设计决策、不变量与守护测试对照表、3329 组差分策略、四后端实测、性能数据与 5 项诚实边界披露。
+- 实测补齐：native / wasm / wasm-gc / js 四后端构建全部通过；1000 CIDR 聚合约 0.255s，100 条规则审计约 0.315s。
+- 能力对照表将「多后端未逐一验证」更新为四后端实测通过。
+- 验证：21/21 单元测试与 3329 组差分保持不变。
+
 ## [0.3.0] - 2026-12-07
 
 - 新增（`ipaddr/policy.mbt`）：有序规则集 first-match 策略审计——`Rule` / `PolicyAction` / `parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_diagnose`。这是现有同类库（ipset / moonip / bobzhang ipaddr）均未提供的一层能力。
