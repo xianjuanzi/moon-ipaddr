@@ -37,7 +37,84 @@ fn help() -> Unit {
   )
   println("  size <address/prefix>         number of addresses in a CIDR")
   println("  diagnose <cidr,cidr> <cidr,..> explain relation of two CIDR sets")
+  println("  policy <v4|v6> <rule;rule;..> audit ordered allow/deny rules")
+  println("    rule format: allow|deny <cidr,cidr>  (no prefix means allow)")
+  println("  cases                         run two real-world policy audits")
   println("  demo                          run all operations")
+}
+
+///|
+/// Parse a semicolon-separated ordered rule set from one CLI argument.
+fn rule_set(text : String) -> Result[Array[@ipaddr.Rule], String] {
+  @ipaddr.parse_rules(text.replace_all(old=";", new="\n"))
+}
+
+///|
+/// Read rules from the remaining CLI arguments. Accept both
+/// `policy v4 "allow 10.0.0.0/8;deny 10.1.0.0/16"` and the more natural
+/// `policy v4 allow 10.0.0.0/8 deny 10.1.0.0/16`.
+fn rule_set_args(
+  argv : Array[String],
+  start : Int32,
+) -> Result[Array[@ipaddr.Rule], String] {
+  let lines : Array[String] = []
+  let mut i = start
+  while i < argv.length() {
+    let arg = argv[i]
+    if arg == "allow" || arg == "deny" {
+      if i + 1 >= argv.length() {
+        return Err("action \{arg} has no CIDR set")
+      }
+      lines.push("\{arg} \{argv[i + 1]}")
+      i = i + 2
+    } else {
+      for part in arg.split(";").collect() {
+        lines.push(part.to_owned())
+      }
+      i = i + 1
+    }
+  }
+  let mut text = ""
+  for line in lines {
+    text = text + line + "\n"
+  }
+  @ipaddr.parse_rules(text)
+}
+
+///|
+/// Real-world case: a security-group policy where a broad allow rule
+/// shadows two later deny rules, plus a valid deny that stays effective.
+fn policy_cases() -> Unit {
+  let v4 = match @ipaddr.parse_ip_version("v4") {
+    Ok(v) => v
+    Err(_) => return
+  }
+  let text = "allow 10.0.0.0/8;deny 10.1.0.0/16;allow 192.168.0.0/24;deny 192.168.0.128/25;deny 172.16.0.0/12"
+  let rules = match rule_set(text) {
+    Ok(v) => v
+    Err(_) => return
+  }
+  println("== case 1: shadowed deny rules in a security group ==")
+  println(@ipaddr.policy_diagnose(rules, v4))
+  println(
+    "rule[1] shadowed = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, 1))}",
+  )
+  println(
+    "rule[3] shadowed = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, 3))}",
+  )
+  println(
+    "rule[0] impact   = \{@ipaddr.networks_to_text(@ipaddr.rule_impact(rules, 0))}",
+  )
+
+  let text2 = "allow 203.0.113.0/24;deny 203.0.113.128/25;allow 203.0.113.128/26"
+  let rules2 = match rule_set(text2) {
+    Ok(v) => v
+    Err(_) => return
+  }
+  println("")
+  println("== case 2: allow/deny conflict and a dead allow ==")
+  println(@ipaddr.policy_diagnose(rules2, v4))
+  println("rule[1] dead = \{@ipaddr.is_dead_rule(rules2, 1)}")
 }
 
 ///|
@@ -176,6 +253,27 @@ fn main {
           (_, Err(e)) => println("error: \{e}")
         }
       }
+    "policy" =>
+      if argv.length() < 4 {
+        help()
+      } else {
+        match @ipaddr.parse_ip_version(argv[2]) {
+          Err(e) => println("error: \{e}")
+          Ok(v) =>
+            match rule_set_args(argv, 3) {
+              Err(e) => println("error: \{e}")
+              Ok(rules) => {
+                println(@ipaddr.policy_diagnose(rules, v))
+                for i = 0; i < rules.length(); i = i + 1 {
+                  println(
+                    "rule[\{i}] shadow = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, i))} | dead = \{@ipaddr.is_dead_rule(rules, i)} | impact = \{@ipaddr.networks_to_text(@ipaddr.rule_impact(rules, i))}",
+                  )
+                }
+              }
+            }
+        }
+      }
+    "cases" => policy_cases()
     "demo" => demo()
     _ => help()
   }
