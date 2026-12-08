@@ -1,6 +1,6 @@
 # moon-ipaddr
 
-> 2026 MoonBit 国产基础软件生态开源大赛 · 12 月赛季 · 新项目申报
+> 2026 MoonBit 国产基础软件生态开源大赛 · 12 月赛季 · 新项目申报 · **报名初审已通过（2026-12-08）**
 
 用 MoonBit 编写、零第三方依赖的 **IP 地址、CIDR 集合代数与有序网络策略分析库**。IPv4/IPv6 统一表示，提供严格解析、规范化渲染、并/交/差/补与聚合，以及现有同类库均未提供的一层能力：**有序 allow/deny 规则集的 first-match 审计**（死规则、遮蔽区间、冲突区域、生效集合、变更影响）。
 
@@ -61,4 +61,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.3.1
+- 版本：0.4.0

@@ -93,5 +93,5 @@ CLI 端到端计时（含约 0.24s 进程启动开销，取 3 次最小）：
 ## 7. 事实一致性
 
 `README.md`、`CHANGELOG.md`、`DEVELOPMENT_LOG.md`、`INTERNAL_NOTES.md`、
-`DIFFERENTIATION.md`、`申报书.md` 中的版本号（0.3.1）、测试数（21/21）、
+`DIFFERENTIATION.md`、`申报书.md` 中的版本号（0.4.0）、测试数（21/21）、
 差分数据（3329 组）、CLI 命令数（13）与代码和 CI 保持一致。

@@ -1,6 +1,6 @@
 name = "xianjuanzi/moon-ipaddr"
 
-version = "0.3.1"
+version = "0.4.0"
 
 readme = "README.md"
 
@@ -8,6 +8,6 @@ repository = "https://github.com/xianjuanzi/moon-ipaddr"
 
 license = "Apache-2.0"
 
-keywords = [ "ip", "ipv4", "ipv6", "cidr", "network" ]
+keywords = [ "ip", "ipv4", "ipv6", "cidr", "network", "firewall", "policy" ]
 
-description = "A dependency-free IP address and CIDR set algebra library for MoonBit."
+description = "Dependency-free IP/CIDR set algebra and ordered allow/deny policy audit for MoonBit."

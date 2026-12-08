@@ -5,7 +5,7 @@
 - 许可证：Apache-2.0
 - 仓库：https://github.com/xianjuanzi/moon-ipaddr
 - GitHub ID：xianjuanzi
-- 版本：0.3.1
+- 版本：0.4.0
 - 核心差异（复审后）：现有同类库只做无序集合代数，本项目在其上补两层——① 整族补集 + 集合关系诊断；② 有序 allow/deny 规则的 first-match 策略审计（死规则/遮蔽区间/冲突区域/生效集合/变更影响）。
 - 复用关系：规则文件解析兼容 ipset CLI 行协议，现有 ipset 规则清单可直接读入升级；与 ipset/moonip 是分层互补而非重复竞争。
 - 使用场景：安全组/防火墙规则审计（找出永远不会生效的 deny 规则）、规则合并、路由聚合、IP 白名单差集。
