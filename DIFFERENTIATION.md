@@ -192,7 +192,7 @@ moon run cmd -- policy v4 \
 ## 8. 验证数据（复审新增）
 
 - `moon fmt --check`、`moon check --deny-warn`、`moon build` 通过。
-- `moon test` **21/21**（新增 4 个策略层测试）。
+- `moon test` **23/23**（策略层测试含 6 个，覆盖 ipset 行协议、first-match、冲突区域、变更影响、多余 token 拒绝、跨 family 拒绝）。
 - 策略层差分：300 组随机有序规则集（含 IPv6、混合地址族、allow/deny 交叉、遮蔽与冲突），
   对拍维度为生效 allow/deny、冲突区域、每条规则的遮蔽区间、死规则标记、变更影响区间，
   **300/300 一致**。

@@ -32,6 +32,8 @@ IPv4 全域上界是 `2^32 - 1`、IPv6 是 `2^128 - 1`，半开区间的右端�
 | 空集关系、五值分类 | `network relation and diagnosis`、`set algebra laws on CIDR blocks` |
 | 混合 family 的地址互不相交 | `families are distinct` |
 | first-match 下同动作后置规则不算 fallback | `first later match decides impact, not a same-action rule behind it` |
+| 空格分隔的多 CIDR 不被静默丢弃（审计漏报风险） | `parse_rules rejects extra tokens instead of silently dropping CIDRs` |
+| 跨 family 规则集被明确拒绝 | `policy family mismatch detects cross-family rules` |
 
 ## 3. 与 Python `ipaddress` 的差分验证策略
 
@@ -88,10 +90,14 @@ CLI 端到端计时（含约 0.24s 进程启动开销，取 3 次最小）：
    本项目只解决其中的 CIDR 维度，不宣称完整替代云平台规则分析。
    这一限定在 `policy_diagnose` 输出中通过 `default action = deny` 明确。
 5. **性能数据为 CLI 端到端**，包含进程启动；库内函数调用的实际耗时远低于此。
-   未做微基准，避免给出误导性数字。
+   未做微基准，避免给出误导性数字。策略审计对每条规则重算前序规则的并集，
+   复杂度为 O(n²)；1000 条密集规则约 6.6s。常规安全组（<100 条）约 0.3s，
+   不构成瓶颈。
+6. **策略规则集须为单一 address family**。跨 v4/v6 的规则集被 CLI 明确拒绝，
+   与 AWS NACL「IPv4 和 IPv6 流量单独评估」一致；需要分别审计两份规则集。
 
 ## 7. 事实一致性
 
 `README.md`、`CHANGELOG.md`、`DEVELOPMENT_LOG.md`、`INTERNAL_NOTES.md`、
-`DIFFERENTIATION.md`、`申报书.md` 中的版本号（0.4.0）、测试数（21/21）、
+`DIFFERENTIATION.md`、`申报书.md` 中的版本号（0.5.0）、测试数（23/23）、
 差分数据（3329 组）、CLI 命令数（13）与代码和 CI 保持一致。

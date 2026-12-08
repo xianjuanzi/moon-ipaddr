@@ -263,11 +263,18 @@ fn main {
             match rule_set_args(argv, 3) {
               Err(e) => println("error: \{e}")
               Ok(rules) => {
-                println(@ipaddr.policy_diagnose(rules, v))
-                for i = 0; i < rules.length(); i = i + 1 {
+                let mismatch = @ipaddr.policy_family_mismatch(rules, v)
+                if mismatch >= 0 {
                   println(
-                    "rule[\{i}] shadow = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, i))} | dead = \{@ipaddr.is_dead_rule(rules, i)} | impact = \{@ipaddr.networks_to_text(@ipaddr.rule_impact(rules, i))}",
+                    "error: rule[\{mismatch}] contains a CIDR of a different address family than \{argv[2]}; audit IPv4 and IPv6 rules separately",
                   )
+                } else {
+                  println(@ipaddr.policy_diagnose(rules, v))
+                  for i = 0; i < rules.length(); i = i + 1 {
+                    println(
+                      "rule[\{i}] shadow = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, i))} | dead = \{@ipaddr.is_dead_rule(rules, i)} | impact = \{@ipaddr.networks_to_text(@ipaddr.rule_impact(rules, i))}",
+                    )
+                  }
                 }
               }
             }

@@ -23,12 +23,12 @@ first-match 不是本项目自造的需求：Microsoft Azure NSG 与 AWS NACL �
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
 - **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；IPv4-mapped 地址用混合记法 `::ffff:192.0.2.1`；CIDR 集合自动聚合。
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
-- **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_diagnose`。
+- **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_family_mismatch` / `policy_diagnose`。规则集须为单一 address family（IPv4 与 IPv6 分别审计，与 AWS NACL 语义一致）。
 - **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `policy` / `cases` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **21/21**。
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **23/23**。
 - 与 Python `ipaddress` 标准库差分对拍，累计 **3029** 组、零分歧：
   - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
@@ -61,4 +61,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.4.0
+- 版本：0.5.0

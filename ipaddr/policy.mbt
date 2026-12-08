@@ -109,6 +109,16 @@ pub fn parse_rules(text : String) -> Result[Array[Rule], String] {
     if begin >= tokens.length() {
       return Err("rule has no CIDR set: \{line}")
     }
+    // A rule names exactly one CIDR-set token. Extra whitespace-separated
+    // tokens would otherwise be silently ignored, which is dangerous in a
+    // security audit: a rule the operator believes exists would not be
+    // checked. Accept multiple CIDRs only via comma separation (the ipset
+    // line protocol), and reject the ambiguous form explicitly.
+    if begin + 1 < tokens.length() {
+      return Err(
+        "rule has extra tokens: \{line} (separate multiple CIDRs with commas)",
+      )
+    }
     let set : Array[Network] = []
     for item in tokens[begin].split(",").collect() {
       let cidr = item.to_owned()
@@ -270,6 +280,32 @@ pub fn rule_impact(rules : Array[Rule], idx : Int32) -> Array[Network] {
 }
 
 ///|
+/// Index of the first rule whose address family differs from `version`,
+/// or `-1` when every rule belongs to the requested family.
+///
+/// Real platforms evaluate IPv4 and IPv6 traffic separately (AWS NACL
+/// documentation states this explicitly), so auditing a rule set that
+/// mixes families under a single label would produce a misleading report.
+pub fn policy_family_mismatch(
+  rules : Array[Rule],
+  version : IPVersion,
+) -> Int32 {
+  for i = 0; i < rules.length(); i = i + 1 {
+    for n in rules[i].set {
+      let same = match (n.version, version) {
+        (V4, V4) => true
+        (V6, V6) => true
+        _ => false
+      }
+      if !same {
+        return i
+      }
+    }
+  }
+  -1
+}
+
+///|
 /// Human-readable ordered-policy audit report.
 pub fn policy_diagnose(rules : Array[Rule], version : IPVersion) -> String {
   let v = match version {
@@ -297,6 +333,34 @@ pub fn policy_diagnose(rules : Array[Rule], version : IPVersion) -> String {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+///|
+test "policy family mismatch detects cross-family rules" {
+  let rules = match parse_rules("allow 10.0.0.0/8\ndeny 2001:db8::/32") {
+    Ok(v) => v
+    Err(_) => panic()
+  }
+  inspect(policy_family_mismatch(rules, V4), content="1")
+  inspect(policy_family_mismatch(rules, V6), content="0")
+  let pure = match parse_rules("allow 10.0.0.0/8\ndeny 10.1.0.0/16") {
+    Ok(v) => v
+    Err(_) => panic()
+  }
+  inspect(policy_family_mismatch(pure, V4), content="-1")
+}
+
+///|
+test "parse_rules rejects extra tokens instead of silently dropping CIDRs" {
+  match parse_rules("allow 10.0.0.0/8 192.168.0.0/16") {
+    Err(_) => inspect(true, content="true")
+    Ok(_) => inspect(false, content="true")
+  }
+  // Comma-separated form remains the single supported multi-CIDR syntax.
+  match parse_rules("allow 10.0.0.0/8,192.168.0.0/16") {
+    Ok(r) => inspect(r[0].set.length(), content="2")
+    Err(_) => inspect(false, content="true")
+  }
+}
 
 ///|
 test "parse_rules accepts ipset line protocol and allow/deny prefixes" {
