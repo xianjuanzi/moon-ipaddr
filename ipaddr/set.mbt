@@ -12,6 +12,36 @@ pub struct AddrInterval {
 }
 
 ///|
+pub impl Eq for AddrInterval with fn equal(self, other) {
+  self.version == other.version && self.lo == other.lo && self.hi == other.hi
+}
+
+///|
+pub impl Compare for AddrInterval with fn compare(self, other) {
+  interval_cmp(self, other)
+}
+
+///|
+pub impl Hash for AddrInterval with fn hash(self) {
+  Hash::hash(self.version) * 31 + Hash::hash(self.lo) * 17 + Hash::hash(self.hi)
+}
+
+///|
+pub impl Hash for AddrInterval with fn hash_combine(self, hasher) {
+  Hash::hash_combine(self.version, hasher)
+  Hash::hash_combine(self.lo, hasher)
+  Hash::hash_combine(self.hi, hasher)
+}
+
+///|
+/// Rendered as `v4|lo-hi` in hex, which is unambiguous for debugging.
+pub impl Show for AddrInterval with fn output(self, logger) {
+  logger.write_string(
+    "\{self.version} \{u128_to_hex(self.lo)}-\{u128_to_hex(self.hi)}",
+  )
+}
+
+///|
 pub fn AddrInterval::new(
   version : IPVersion,
   lo : U128,
@@ -509,4 +539,24 @@ test "set algebra laws on CIDR blocks" {
   let comp2 = network_complement([], V4)
   inspect(comp2.length(), content="1")
   inspect(comp2[0].prefix, content="0")
+}
+
+///|
+test "AddrInterval implements the standard traits" {
+  let a = AddrInterval::new(V4, U128::zero(), U128::new(0, 255))
+  let b = AddrInterval::new(V4, U128::zero(), U128::new(0, 255))
+  inspect(a == b, content="true")
+  inspect(
+    a == AddrInterval::new(V4, U128::zero(), U128::new(0, 254)),
+    content="false",
+  )
+  inspect(Compare::compare(a, b), content="0")
+  // V4 sorts before V6.
+  inspect(
+    Compare::compare(a, AddrInterval::new(V6, U128::zero(), U128::max())) < 0,
+    content="true",
+  )
+  let m : Map[AddrInterval, Int32] = Map([])
+  m[a] = 5
+  inspect(m.get(b) == Some(5), content="true")
 }

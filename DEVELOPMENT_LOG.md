@@ -92,3 +92,70 @@
 这两次都表现为假分歧——说明对拍确实在独立检验实现，而非照抄。
 
 **结果**：26/26 测试、四后端构建、13 个 CLI 冒烟全部通过。
+
+## 2026-12-08 · 0.7.0 面向终审「代码质量 / 生态相关性」的两个实质缺口
+
+**方法**：终审四维度是项目完成度、代码质量、开源合规性、与 MoonBit 生态相关性。
+本轮不再重复跑既有检查，而是针对后两个维度做「下游视角」审查：
+写一个只依赖公开 API 的下游探针包，看它能不能正常用这个库。
+探针暴露的问题都是编译期错误，不是运行时 bug——这正是既有测试永远发现不了的一类。
+
+**缺口 1：核心类型完全没有标准 trait 实现**
+
+实测下游写 `net1 == net2` 直接编译失败：
+`Type @xianjuanzi/moon-ipaddr/ipaddr.Network does not implement trait Eq: no impl is defined`。
+`IPAddr`、`U128`、`AddrInterval`、`PolicyAction`、`Relation` 同样如此。
+这些类型只导出自由函数（`u128_cmp` / `ip_eq` / `interval_cmp` / `action_eq`），
+于是下游**无法把网段放进 `Map` / `Set`、无法 `sort`、无法用 `==`**，
+每处都得先包一层适配函数。对一个定位为可复用基础库的项目，
+这是「与 MoonBit 生态相关性」维度上的实质缺口：
+库自身正确，但无法与 core 的容器和排序组合。
+
+已为全部核心类型实现 `Eq` / `Compare` / `Hash` / `Show`。
+`Hash` 在本版本需要同时给出 `hash` 与 `hash_combine`（只写 `hash` 会报
+`method hash_combine is missing`），且 `impl` 不能当方法调用，
+包内互调须写 `Hash::hash(x)` 限定形式——这两点都是踩出来的。
+
+**缺口 2：`IPVersion` 不是 `pub(all)`，外部无法构造**
+
+实测下游写 `@ipaddr.V4` 报 `Cannot create values of the read-only type: V4`，
+因此 `network_complement(nets, V4)` 这类最自然的调用方式在外部包中直接不可用，
+只能绕道 `parse_ip_version("v4")` 拿到值。已改为 `pub(all)`。
+`IPAddr` / `Network` / `AddrInterval` 的字段仍保持只读，
+外部只能经 `parse_*` 获得合法值——这部分是有意保留的，
+避免下游构造出 `prefix` 与区间不自洽的值。
+
+**顺带修掉的两个二次项**
+
+`policy_conflicts` 原本枚举所有规则对做交集，是 O(n²)；
+但「冲突区」的语义就是「同时被 allow 与 deny 覆盖的地址」，
+等价于「allow 并集 ∩ deny 并集」，按动作分组后一次线性合并即可。
+`policy_audit` 的 impact 原本对每条规则向后扫描后续规则；
+新增后缀 first-match 标注结构 `suffix_first_match`（从末尾向前递推，
+规则 `j` 抢占自己的地址、已标注后缀让出），使 impact 变成对 `suffix[i+1]`
+的一次线性扫描。800 条规则 0.925s → 0.764s。
+
+**一处需要说明的设计取舍**
+
+`Network` 的 `Eq` 定义在地址区间上，**不含 `prefix`**。
+集合代数会把一段地址重新切分成最小 CIDR 块，同一区间可能对应不同 `prefix`；
+若 `Eq` 包含 `prefix`，则「先 union 再比较」与「直接比较」可能给出不同答案。
+代价是两个 `prefix` 不同但区间相同的 `Network` 相等——已写入诚实边界。
+
+**验证（历史结论不可沿用，必须重跑）**
+
+策略层算法已变更，`tools/` 三个脚本全部重跑：解析 400、代数交/差 600、
+策略 150×5 维，零分歧。新增 7 个测试：五组 trait 测试直接以
+`Map[Network, Int]` / `Map[IPAddr, Int]` / `Map[AddrInterval, Int]` /
+`Map[PolicyAction, Int]` 作键、`arr.sort()` 排序混合 family 数组，
+确保 trait 实现不是空壳；另两个分别以成对实现和逐规则扫描为参照，
+核对 `policy_conflicts` 与后缀 impact 的等价性。
+
+**结果**：33/33 测试、`fmt --check`、`check --deny-warn`、四后端构建、
+13 个 CLI 冒烟全部通过。
+
+**本轮教训（可复用）**
+
+「库自身测试全绿」与「下游能正常使用这个库」是两件事。
+只测内部行为会漏掉 API 形状问题——后者必须写一个**只依赖公开 API 的外部探针**
+才会暴露。`--deny-warn` 加上这样的探针，比再加十个内部单元测试更有价值。

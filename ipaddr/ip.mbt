@@ -45,6 +45,37 @@ pub fn u128_eq(a : U128, b : U128) -> Bool {
 }
 
 ///|
+/// `U128` is a value type, so equality, ordering and hashing are the
+/// structural ones. Implementing the core traits (rather than only exporting
+/// `u128_cmp` / `u128_eq`) lets a downstream package put addresses in a
+/// `Map`/`Set`, sort them, and compare them with `==` and `<` directly.
+pub impl Eq for U128 with fn equal(self, other) {
+  self.hi == other.hi && self.lo == other.lo
+}
+
+///|
+pub impl Compare for U128 with fn compare(self, other) {
+  u128_cmp(self, other)
+}
+
+///|
+pub impl Hash for U128 with fn hash(self) {
+  self.hi.hash() * 31 + self.lo.hash()
+}
+
+///|
+pub impl Hash for U128 with fn hash_combine(self, hasher) {
+  hasher.combine_uint64(self.hi)
+  hasher.combine_uint64(self.lo)
+}
+
+///|
+/// Rendered as 32 lowercase hex digits, matching `u128_to_hex`.
+pub impl Show for U128 with fn output(self, logger) {
+  logger.write_string(u128_to_hex(self))
+}
+
+///|
 pub fn u128_add_one(a : U128) -> U128 {
   if a.lo == 0xFFFFFFFFFFFFFFFF {
     { hi: a.hi + 1, lo: 0, }
@@ -179,9 +210,61 @@ pub fn u128_to_hex(a : U128) -> String {
 
 ///|
 /// IP address family.
-pub enum IPVersion {
+///
+/// Declared `pub(all)` so a downstream package can name `V4` / `V6` directly
+/// when calling `network_complement` or matching on a result, instead of
+/// having to route through `parse_ip_version`.
+pub(all) enum IPVersion {
   V4
   V6
+}
+
+///|
+pub impl Eq for IPVersion with fn equal(self, other) {
+  match (self, other) {
+    (V4, V4) => true
+    (V6, V6) => true
+    _ => false
+  }
+}
+
+///|
+/// V4 sorts before V6, matching `ip_cmp`.
+pub impl Compare for IPVersion with fn compare(self, other) {
+  match (self, other) {
+    (V4, V4) => 0
+    (V6, V6) => 0
+    (V4, V6) => -1
+    (V6, V4) => 1
+  }
+}
+
+///|
+pub impl Hash for IPVersion with fn hash(self) {
+  match self {
+    V4 => 0
+    V6 => 1
+  }
+}
+
+///|
+pub impl Hash for IPVersion with fn hash_combine(self, hasher) {
+  hasher.combine_int(
+    match self {
+      V4 => 0
+      V6 => 1
+    },
+  )
+}
+
+///|
+pub impl Show for IPVersion with fn output(self, logger) {
+  logger.write_string(
+    match self {
+      V4 => "v4"
+      V6 => "v6"
+    },
+  )
 }
 
 ///|
@@ -191,6 +274,33 @@ pub enum IPVersion {
 pub struct IPAddr {
   version : IPVersion
   value : U128
+}
+
+///|
+pub impl Eq for IPAddr with fn equal(self, other) {
+  ip_eq(self, other)
+}
+
+///|
+pub impl Compare for IPAddr with fn compare(self, other) {
+  ip_cmp(self, other)
+}
+
+///|
+pub impl Hash for IPAddr with fn hash(self) {
+  Hash::hash(self.version) * 31 + Hash::hash(self.value)
+}
+
+///|
+pub impl Hash for IPAddr with fn hash_combine(self, hasher) {
+  Hash::hash_combine(self.version, hasher)
+  Hash::hash_combine(self.value, hasher)
+}
+
+///|
+/// Canonical text form (`ip_to_string`).
+pub impl Show for IPAddr with fn output(self, logger) {
+  logger.write_string(ip_to_string(self))
 }
 
 ///|
@@ -753,4 +863,48 @@ test "IPv4 canonical rendering" {
   inspect(ip_to_string(parse_ok("0.0.0.0")), content="0.0.0.0")
   inspect(ip_to_string(parse_ok("192.168.1.1")), content="192.168.1.1")
   inspect(ip_to_string(parse_ok("255.255.255.255")), content="255.255.255.255")
+}
+
+///|
+/// The core types implement `Eq` / `Compare` / `Hash` / `Show` so a downstream
+/// package can use `==`, `sort`, and `Map`/`Set` keys directly instead of
+/// going through `u128_cmp` / `ip_eq`. `IPVersion` is `pub(all)` so callers can
+/// name `V4` / `V6` when calling `network_complement`.
+test "core types implement the standard traits" {
+  let a = parse_ok("10.1.2.3")
+  let b = parse_ok("10.1.2.3")
+  inspect(a == b, content="true")
+  inspect(a == parse_ok("10.1.2.4"), content="false")
+  inspect(Compare::compare(a, b), content="0")
+  inspect(Compare::compare(a, parse_ok("10.1.2.4")) < 0, content="true")
+  inspect(Show::to_string(a), content="10.1.2.3")
+  // V4 sorts before V6, matching ip_cmp.
+  inspect(
+    Compare::compare(parse_ok("255.255.255.255"), parse_ok("::")) < 0,
+    content="true",
+  )
+  // Families stay distinct under Eq.
+  inspect(parse_ok("1.2.3.4") == parse_ok("::ffff:1.2.3.4"), content="false")
+  // Hash agrees with Eq, so addresses work as Map keys.
+  let m : Map[IPAddr, Int32] = Map([])
+  m[a] = 7
+  inspect(m.get(b) == Some(7), content="true")
+  inspect(m.get(parse_ok("10.1.2.4")) == None, content="true")
+  // U128 and IPVersion traits.
+  inspect(U128::new(0, 1) == U128::new(0, 1), content="true")
+  inspect(
+    Compare::compare(U128::new(0, 1), U128::new(1, 0)) < 0,
+    content="true",
+  )
+  inspect(
+    Show::to_string(U128::new(0, 255)),
+    content="000000000000000000000000000000ff",
+  )
+  inspect(V4 == V4, content="true")
+  inspect(V4 == V6, content="false")
+  inspect(Show::to_string(V6), content="v6")
+  // Sorting a mixed array uses the family-then-value order.
+  let arr = [parse_ok("::1"), parse_ok("10.0.0.1")]
+  arr.sort()
+  inspect(Show::to_string(arr[0]), content="10.0.0.1")
 }

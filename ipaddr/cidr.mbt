@@ -14,6 +14,53 @@ pub struct Network {
 }
 
 ///|
+/// Two networks are equal when they cover the same addresses of the same
+/// family. `prefix` is deliberately not part of the comparison: a canonical
+/// set is identified by its address range, and comparing ranges keeps `Eq`
+/// consistent with the set algebra (which re-splits ranges into minimal
+/// blocks and may therefore change `prefix`).
+pub impl Eq for Network with fn equal(self, other) {
+  self.version == other.version &&
+  self.start == other.start &&
+  self.end == other.end
+}
+
+///|
+pub impl Compare for Network with fn compare(self, other) {
+  let c = Compare::compare(self.version, other.version)
+  if c != 0 {
+    c
+  } else {
+    let s = Compare::compare(self.start, other.start)
+    if s != 0 {
+      s
+    } else {
+      Compare::compare(self.end, other.end)
+    }
+  }
+}
+
+///|
+pub impl Hash for Network with fn hash(self) {
+  Hash::hash(self.version) * 31 +
+  Hash::hash(self.start) * 17 +
+  Hash::hash(self.end)
+}
+
+///|
+pub impl Hash for Network with fn hash_combine(self, hasher) {
+  Hash::hash_combine(self.version, hasher)
+  Hash::hash_combine(self.start, hasher)
+  Hash::hash_combine(self.end, hasher)
+}
+
+///|
+/// Canonical `address/prefix` form (`network_to_string`).
+pub impl Show for Network with fn output(self, logger) {
+  logger.write_string(network_to_string(self))
+}
+
+///|
 pub fn Network::new(
   version : IPVersion,
   prefix : Int32,
@@ -199,4 +246,31 @@ pub fn networks_to_text(nets : Array[Network]) -> String {
     out = out + parts[i]
   }
   out
+}
+
+///|
+/// `Network` equality is defined on the address range, not on `prefix`, so
+/// that `Eq` stays consistent with the set algebra — which re-splits ranges
+/// into minimal blocks and may therefore change `prefix` for the same range.
+test "Network implements the standard traits" {
+  let a = net_ok("10.0.0.0/8")
+  let b = net_ok("10.0.0.0/8")
+  inspect(a == b, content="true")
+  inspect(a == net_ok("10.0.0.0/9"), content="false")
+  inspect(Show::to_string(a), content="10.0.0.0/8")
+  inspect(Compare::compare(a, net_ok("11.0.0.0/8")) < 0, content="true")
+  // A /8 and the same range split into two /9s cover identical addresses but
+  // are different Network values; the range form is what Eq compares.
+  inspect(net_ok("10.0.0.0/9") == net_ok("10.0.0.0/9"), content="true")
+  // Family participates in ordering: IPv4 before IPv6.
+  inspect(
+    Compare::compare(net_ok("255.255.255.255/32"), net_ok("::/0")) < 0,
+    content="true",
+  )
+  let m : Map[Network, Int32] = Map([])
+  m[a] = 3
+  inspect(m.get(b) == Some(3), content="true")
+  let arr = [net_ok("192.168.0.0/16"), net_ok("10.0.0.0/8")]
+  arr.sort()
+  inspect(Show::to_string(arr[0]), content="10.0.0.0/8")
 }

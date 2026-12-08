@@ -192,14 +192,21 @@ moon run cmd -- policy v4 \
 ## 8. 验证数据（复审新增）
 
 - `moon fmt --check`、`moon check --deny-warn`、`moon build` 通过。
-- `moon test` **26/26**（策略层测试含 9 个，覆盖 ipset 行协议、first-match、冲突区域、变更影响、多余 token 拒绝、跨 family 拒绝、CRLF/制表符解析、规则标签、批量审计一致性）。
+- `moon test` **33/33**（策略层测试含 11 个，覆盖 ipset 行协议、first-match、冲突区域、变更影响、多余 token 拒绝、跨 family 拒绝、CRLF/制表符解析、规则标签、批量审计一致性、冲突区分组实现等价性、后缀 impact 等价性；另有 5 组标准 trait 实现测试）。
 - 策略层差分：300 组随机有序规则集（含 IPv6、混合地址族、allow/deny 交叉、遮蔽与冲突），
   对拍维度为生效 allow/deny、冲突区域、每条规则的遮蔽区间、死规则标记、变更影响区间，
   **300/300 一致**。
 - 原有集合代数差分 3029 组保持不变，累计 **3329 组**零分歧。
 - 0.6.0 因改动核心集合代数算法，重跑对拍并**将脚本入库于 `tools/`**（可复现）：
   地址解析 400 组、集合代数交/差 600 组、有序策略 150 组 × 5 维度，零分歧。
+- 0.7.0 因改动策略层算法（`policy_conflicts` 分组求交、`policy_audit` 后缀标注），
+  再次重跑上述三个脚本，同样零分歧。
+- **下游可用性探针**：写一个只依赖公开 API 的外部包，实测发现核心类型此前
+  完全没有标准 trait 实现（`net1 == net2` 编译失败、无法作 `Map` 键、无法 `sort`），
+  且 `IPVersion` 非 `pub(all)` 导致 `network_complement(nets, V4)` 不可用。
+  两项均已修复，并新增测试直接以 `Map[Network, Int]` / `Map[IPAddr, Int]` 作键、
+  `arr.sort()` 排序混合 family 数组，确保 trait 实现不是空壳。
 - 四后端构建：`moon build --target wasm` / `wasm-gc` / `js` / native 全部通过。
-- 性能（CLI 端到端，含约 0.23s 进程启动开销）：1000 个 IPv4 CIDR 聚合 0.273s，
-  1000 个 IPv6 CIDR 聚合 0.325s，100 条有序规则审计 0.258s，
-  1000 条有序规则审计 1.513s（0.5.0 为 33.3s）。无指数退化。
+- 性能（CLI 端到端，含约 0.21s 进程启动开销）：1000 个 IPv4 CIDR 聚合 0.254s，
+  1000 个 IPv6 CIDR 聚合 0.297s，100 条有序规则审计 0.252s，
+  800 条有序规则审计 0.764s（0.6.0 为 0.925s，0.5.0 的 1000 条为 33.3s）。无指数退化。

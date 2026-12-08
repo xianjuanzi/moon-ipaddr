@@ -9,6 +9,44 @@ pub enum PolicyAction {
 }
 
 ///|
+pub impl Eq for PolicyAction with fn equal(self, other) {
+  action_eq(self, other)
+}
+
+///|
+pub impl Compare for PolicyAction with fn compare(self, other) {
+  match (self, other) {
+    (Allow, Allow) => 0
+    (Deny, Deny) => 0
+    (Allow, Deny) => -1
+    (Deny, Allow) => 1
+  }
+}
+
+///|
+pub impl Hash for PolicyAction with fn hash(self) {
+  match self {
+    Allow => 0
+    Deny => 1
+  }
+}
+
+///|
+pub impl Hash for PolicyAction with fn hash_combine(self, hasher) {
+  hasher.combine_int(
+    match self {
+      Allow => 0
+      Deny => 1
+    },
+  )
+}
+
+///|
+pub impl Show for PolicyAction with fn output(self, logger) {
+  logger.write_string(action_text(self))
+}
+
+///|
 /// Canonical text of an action.
 pub fn action_text(a : PolicyAction) -> String {
   match a {
@@ -178,6 +216,218 @@ fn rule_intervals(rules : Array[Rule]) -> Array[Array[AddrInterval]] {
 }
 
 ///|
+/// An interval tagged with the action of the rule that first matches it.
+priv struct TaggedInterval {
+  iv : AddrInterval
+  action : PolicyAction
+}
+
+///|
+/// `a \ b` for tagged intervals; every survivor keeps its own action.
+/// Both inputs must be sorted and pairwise disjoint, as produced by
+/// `normalise_intervals` and `suffix_first_match`.
+fn tagged_difference(
+  a : Array[TaggedInterval],
+  b : Array[AddrInterval],
+) -> Array[TaggedInterval] {
+  let out : Array[TaggedInterval] = []
+  let mut j = 0
+  for x in a {
+    let rx = version_rank(x.iv.version)
+    while j < b.length() {
+      let y = b[j]
+      let ry = version_rank(y.version)
+      if ry < rx || (ry == rx && u128_cmp(y.hi, x.iv.lo) < 0) {
+        j = j + 1
+      } else {
+        break
+      }
+    }
+    let mut lo = x.iv.lo
+    let mut exhausted = false
+    let mut k = j
+    while k < b.length() {
+      let y = b[k]
+      if version_rank(y.version) != rx || u128_cmp(y.lo, x.iv.hi) > 0 {
+        break
+      }
+      if u128_cmp(y.lo, lo) > 0 {
+        match u128_pred(y.lo) {
+          Some(gap_hi) =>
+            out.push({
+              iv: AddrInterval::new(x.iv.version, lo, gap_hi),
+              action: x.action,
+            })
+          None => ()
+        }
+      }
+      match u128_succ(y.hi) {
+        None => {
+          exhausted = true
+          break
+        }
+        Some(next_lo) =>
+          if u128_cmp(next_lo, x.iv.hi) > 0 {
+            exhausted = true
+            break
+          } else {
+            lo = next_lo
+          }
+      }
+      k = k + 1
+    }
+    if !exhausted {
+      out.push({
+        iv: AddrInterval::new(x.iv.version, lo, x.iv.hi),
+        action: x.action,
+      })
+    }
+    while j < b.length() {
+      let y = b[j]
+      if version_rank(y.version) == rx && u128_cmp(y.hi, x.iv.hi) <= 0 {
+        j = j + 1
+      } else {
+        break
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Merge two sorted, pairwise-disjoint tagged arrays into one sorted array.
+/// The inputs are disjoint from each other by construction, so no interval
+/// needs to be split; this only interleaves them.
+fn tagged_merge(
+  a : Array[TaggedInterval],
+  b : Array[TaggedInterval],
+) -> Array[TaggedInterval] {
+  let out : Array[TaggedInterval] = []
+  let mut i = 0
+  let mut j = 0
+  while i < a.length() && j < b.length() {
+    if interval_cmp(a[i].iv, b[j].iv) <= 0 {
+      out.push(a[i])
+      i = i + 1
+    } else {
+      out.push(b[j])
+      j = j + 1
+    }
+  }
+  while i < a.length() {
+    out.push(a[i])
+    i = i + 1
+  }
+  while j < b.length() {
+    out.push(b[j])
+    j = j + 1
+  }
+  out
+}
+
+///|
+/// For every index `i`, the addresses covered by rules `[i, n)` tagged with
+/// the action of the *first* rule in that range covering them.
+///
+/// This is the mirror image of `prefix_intervals`: walking backwards, rule
+/// `j` claims its own addresses and the already-tagged tail loses them. With
+/// this structure the "what happens if rule `i` is removed" question becomes
+/// one linear scan of `suffix[i + 1]`, instead of walking every later rule.
+fn suffix_first_match(
+  per_rule : Array[Array[AddrInterval]],
+  rules : Array[Rule],
+) -> Array[Array[TaggedInterval]] {
+  let n = per_rule.length()
+  let out : Array[Array[TaggedInterval]] = []
+  for i = 0; i <= n; i = i + 1 {
+    out.push([])
+  }
+  let mut acc : Array[TaggedInterval] = []
+  let mut j = n - 1
+  while j >= 0 {
+    let own : Array[TaggedInterval] = []
+    for iv in per_rule[j] {
+      own.push({ iv, action: rules[j].action, })
+    }
+    acc = tagged_merge(own, tagged_difference(acc, per_rule[j]))
+    out[j] = acc
+    j = j - 1
+  }
+  out
+}
+
+///|
+/// Addresses of `owns` whose outcome changes when the owning rule is removed.
+///
+/// `tagged` is the first-match labelling of all later rules. Three cases
+/// contribute: an address matched by a later rule of the opposite action; an
+/// address matched by a later rule of the same action does not; and an
+/// address no later rule matches falls through to the implicit default
+/// (deny), so it changes only when the removed rule was an allow.
+fn tagged_impact(
+  owns : Array[AddrInterval],
+  tagged : Array[TaggedInterval],
+  action : PolicyAction,
+) -> Array[AddrInterval] {
+  let changed : Array[AddrInterval] = []
+  let mut j = 0
+  for x in owns {
+    let rx = version_rank(x.version)
+    while j < tagged.length() {
+      let y = tagged[j]
+      let ry = version_rank(y.iv.version)
+      if ry < rx || (ry == rx && u128_cmp(y.iv.hi, x.lo) < 0) {
+        j = j + 1
+      } else {
+        break
+      }
+    }
+    let mut lo = x.lo
+    let mut exhausted = false
+    let mut k = j
+    while k < tagged.length() {
+      let y = tagged[k]
+      if version_rank(y.iv.version) != rx || u128_cmp(y.iv.lo, x.hi) > 0 {
+        break
+      }
+      if u128_cmp(y.iv.lo, lo) > 0 {
+        // Nothing later matches this gap: it falls through to the default.
+        match u128_pred(y.iv.lo) {
+          Some(gap_hi) =>
+            if action_eq(action, Allow) {
+              changed.push(AddrInterval::new(x.version, lo, gap_hi))
+            }
+          None => ()
+        }
+      }
+      let ov_lo = if u128_cmp(y.iv.lo, lo) > 0 { y.iv.lo } else { lo }
+      let ov_hi = if u128_cmp(y.iv.hi, x.hi) < 0 { y.iv.hi } else { x.hi }
+      if u128_cmp(ov_lo, ov_hi) <= 0 && !action_eq(y.action, action) {
+        changed.push(AddrInterval::new(x.version, ov_lo, ov_hi))
+      }
+      match u128_succ(y.iv.hi) {
+        None => {
+          exhausted = true
+          break
+        }
+        Some(next_lo) =>
+          if u128_cmp(next_lo, x.hi) > 0 {
+            exhausted = true
+            break
+          } else {
+            lo = next_lo
+          }
+      }
+      k = k + 1
+    }
+    if !exhausted && action_eq(action, Allow) {
+      changed.push(AddrInterval::new(x.version, lo, x.hi))
+    }
+  }
+  changed
+}
+
+///|
 /// Cumulative union of all rules before each index, as normalised intervals.
 ///
 /// `prefix[i]` is the union of rules `[0, i)`. Building it incrementally makes
@@ -306,18 +556,31 @@ pub fn policy_denied(rules : Array[Rule]) -> Array[Network] {
 /// Addresses named by both an allow rule and a deny rule. In an unordered
 /// set algebra these are merely overlaps; in an ordered policy they are the
 /// zones where rule order changes the outcome.
+///
+/// An address is a conflict zone exactly when it is covered by at least one
+/// allow rule and at least one deny rule, so the result is the intersection
+/// of the two per-action unions. The previous implementation compared every
+/// pair of rules with differing actions, which is O(n^2) intersections; for
+/// 800 mixed rules that pair loop dominated the audit. Grouping by action
+/// first makes it a single linear merge.
 pub fn policy_conflicts(rules : Array[Rule]) -> Array[Network] {
-  let zones : Array[Network] = []
-  for i = 0; i < rules.length(); i = i + 1 {
-    for j = i + 1; j < rules.length(); j = j + 1 {
-      if !action_eq(rules[i].action, rules[j].action) {
-        for n in network_intersection(rules[i].set, rules[j].set) {
-          zones.push(n)
-        }
-      }
+  let allow_iv : Array[AddrInterval] = []
+  let deny_iv : Array[AddrInterval] = []
+  for r in rules {
+    let target = match r.action {
+      Allow => allow_iv
+      Deny => deny_iv
+    }
+    for iv in networks_to_intervals(r.set) {
+      target.push(iv)
     }
   }
-  network_union(zones, [])
+  intervals_to_networks(
+    intervals_intersection(
+      normalise_intervals(allow_iv),
+      normalise_intervals(deny_iv),
+    ),
+  )
 }
 
 ///|
@@ -375,33 +638,12 @@ pub struct RuleAudit {
 pub fn policy_audit(rules : Array[Rule]) -> Array[RuleAudit] {
   let per_rule = rule_intervals(rules)
   let prefix = prefix_intervals(per_rule)
+  let suffix = suffix_first_match(per_rule, rules)
   let out : Array[RuleAudit] = []
   for i = 0; i < rules.length(); i = i + 1 {
     let shadow_iv = intervals_intersection(per_rule[i], prefix[i])
     let owns_iv = intervals_difference(per_rule[i], prefix[i])
-    // Impact: walk the later rules, tracking what this rule still owns.
-    let mut remaining = owns_iv
-    let changed : Array[AddrInterval] = []
-    for j = i + 1; j < rules.length(); j = j + 1 {
-      if remaining.length() == 0 {
-        break
-      }
-      let hit = intervals_intersection(remaining, per_rule[j])
-      if !action_eq(rules[j].action, rules[i].action) {
-        for iv in hit {
-          changed.push(iv)
-        }
-      }
-      remaining = intervals_difference(remaining, per_rule[j])
-    }
-    // Anything left falls through to the implicit default (deny).
-    match rules[i].action {
-      Allow =>
-        for iv in remaining {
-          changed.push(iv)
-        }
-      Deny => ()
-    }
+    let changed = tagged_impact(owns_iv, suffix[i + 1], rules[i].action)
     out.push({
       idx: i,
       action: rules[i].action,
@@ -659,4 +901,78 @@ test "first later match decides impact, not a same-action rule behind it" {
     Rule::new(Allow, [net_ok("10.1.0.0/16")], ""),
   ]
   inspect(rule_impact(same, 1).length(), content="0")
+}
+
+///|
+/// `policy_conflicts` is now computed as (union of allow sets) intersect
+/// (union of deny sets) instead of comparing every rule pair. This checks the
+/// two agree on shapes that exercise both: several rules per action, partial
+/// overlaps, and a rule whose set is split across multiple CIDRs.
+test "policy_conflicts equals per-action union intersection" {
+  let rules = [
+    Rule::new(Allow, [net_ok("10.0.0.0/8"), net_ok("192.168.0.0/16")], ""),
+    Rule::new(Deny, [net_ok("10.1.0.0/16")], ""),
+    Rule::new(Allow, [net_ok("172.16.0.0/12")], ""),
+    Rule::new(Deny, [net_ok("192.168.1.0/24"), net_ok("172.20.0.0/16")], ""),
+  ]
+  // pairwise reference: every (allow, deny) pair intersected, then unioned
+  let zones : Array[Network] = []
+  for i = 0; i < rules.length(); i = i + 1 {
+    for j = i + 1; j < rules.length(); j = j + 1 {
+      if !action_eq(rules[i].action, rules[j].action) {
+        for n in network_intersection(rules[i].set, rules[j].set) {
+          zones.push(n)
+        }
+      }
+    }
+  }
+  inspect(
+    networks_to_text(policy_conflicts(rules)),
+    content=networks_to_text(network_union(zones, [])),
+  )
+  // A single-action rule set has no conflict zones at all.
+  let only_allow = [
+    Rule::new(Allow, [net_ok("10.0.0.0/8")], ""),
+    Rule::new(Allow, [net_ok("10.1.0.0/16")], ""),
+  ]
+  inspect(policy_conflicts(only_allow).length(), content="0")
+}
+
+///|
+/// `policy_audit` derives impact from the suffix first-match labelling rather
+/// than walking every later rule. This cross-checks the two on a rule set
+/// where a later same-action rule sits behind a different-action rule, and
+/// where an address falls through to the implicit default.
+test "suffix-based impact matches the per-rule walk" {
+  let rules = [
+    Rule::new(Allow, [net_ok("10.0.0.0/8")], ""),
+    Rule::new(Deny, [net_ok("10.1.0.0/16")], ""),
+    Rule::new(Allow, [net_ok("10.1.0.0/16")], ""),
+    Rule::new(Deny, [net_ok("192.168.0.0/16")], ""),
+    Rule::new(Allow, [net_ok("172.16.0.0/12")], ""),
+  ]
+  let audit = policy_audit(rules)
+  for a in audit {
+    inspect(
+      networks_to_text(a.impact) == networks_to_text(rule_impact(rules, a.idx)),
+      content="true",
+    )
+  }
+  // rule 0 owns 10.0.0.0/8 minus nothing; removing it drops to the default
+  // deny except where rule 1 already denies, so impact is the whole /8.
+  inspect(networks_to_text(audit[0].impact), content="10.0.0.0/8")
+  // rule 1 is shadowed by rule 0, so removing it changes nothing.
+  inspect(audit[1].impact.length(), content="0")
+}
+
+///|
+test "PolicyAction implements the standard traits" {
+  inspect(Allow == Allow, content="true")
+  inspect(Allow == Deny, content="false")
+  inspect(Show::to_string(Deny), content="deny")
+  inspect(Compare::compare(Allow, Deny) < 0, content="true")
+  let m : Map[PolicyAction, Int32] = Map([])
+  m[Allow] = 1
+  inspect(m.get(Allow) == Some(1), content="true")
+  inspect(m.get(Deny) == None, content="true")
 }

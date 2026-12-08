@@ -12,6 +12,23 @@ pub enum Relation {
 }
 
 ///|
+pub impl Eq for Relation with fn equal(self, other) {
+  match (self, other) {
+    (Disjoint, Disjoint) => true
+    (Subset, Subset) => true
+    (Superset, Superset) => true
+    (Equal, Equal) => true
+    (Partial, Partial) => true
+    _ => false
+  }
+}
+
+///|
+pub impl Show for Relation with fn output(self, logger) {
+  logger.write_string(relation_text(self))
+}
+
+///|
 /// Classify the relation between two CIDR sets. Empty sets are handled
 /// explicitly so that `[]` vs `[]` is Equal and `[]` is a Subset of any set.
 pub fn network_relation(a : Array[Network], b : Array[Network]) -> Relation {
@@ -113,4 +130,11 @@ test "network relation and diagnosis" {
     Superset => inspect(true, content="true")
     _ => inspect(false, content="true")
   }
+}
+
+///|
+test "Relation implements Eq and Show" {
+  inspect(Disjoint == Disjoint, content="true")
+  inspect(Disjoint == Subset, content="false")
+  inspect(Show::to_string(Subset), content="SUBSET (A is contained in B)")
 }

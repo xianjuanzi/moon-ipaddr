@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.7.0] - 2026-12-08
+
+### 新增
+
+- **核心类型的标准 trait 实现**：`U128` / `IPAddr` / `Network` / `AddrInterval` /
+  `PolicyAction` / `Relation` / `IPVersion` 全部实现 `Eq` / `Compare` / `Hash` / `Show`
+  （`Relation` 无 `Compare` / `Hash`）。此前这些类型只导出自由函数
+  （`u128_cmp` / `ip_eq` / `interval_cmp`），下游无法把网段放进 `Map` / `Set`、
+  无法 `sort`、无法用 `==` 比较。`Network` 的 `Eq` 定义在地址区间上而不含
+  `prefix`，以保证与集合代数（会重新切分区间）一致。
+- **`IPVersion` 改为 `pub(all)`**：此前外部包无法构造 `V4` / `V6`，
+  `network_complement(nets, V4)` 编译失败，只能绕道 `parse_ip_version("v4")`。
+  `IPAddr` / `Network` / `AddrInterval` 的字段仍为只读，外部只能经 `parse_*`
+  获得合法值。
+
+### 性能
+
+- **`policy_conflicts` 由 O(n²) 规则对比较改为按动作分组**。一个地址属于冲突区
+  当且仅当它同时被某条 allow 与某条 deny 规则覆盖，因此结果等于
+  「allow 并集 ∩ deny 并集」，一次线性合并即可，无需枚举所有规则对。
+- **`policy_audit` 的 impact 改用后缀 first-match 标注**（新增 `suffix_first_match` /
+  `tagged_difference` / `tagged_merge` / `tagged_impact`，均为 `priv`）。
+  从末尾向前递推构造 `suffix[i]`，使"若删除规则 i，哪些地址动作会改变"
+  只需对 `suffix[i+1]` 做一次线性扫描，不再逐条扫描后续规则。
+- 800 条规则审计 0.925s → 0.764s，输出与逐规则实现逐字一致。
+
+### 验证
+
+- `moon test` **33/33**（新增 7 个：五组 trait 实现测试、
+  `policy_conflicts` 与成对参照实现一致性、后缀 impact 与逐规则扫描一致性）。
+- 策略层算法已变更，`tools/` 下三个对拍脚本在 0.7.0 上全部重跑：
+  解析 400、代数交/差 600、策略 150×5 维，零分歧。
+- `moon fmt --check`、`moon check --deny-warn`、四后端构建、13 个 CLI 冒烟通过。
+
 ## [0.6.0] - 2026-12-08
 
 ### 修复
