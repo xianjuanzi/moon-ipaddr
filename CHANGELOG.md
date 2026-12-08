@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0] - 2026-12-08
+
+### 修复
+
+- **规则文件解析（Windows 兼容性）**：`parse_rules` 原先只按空格切分 token，导致以 CRLF 换行保存的规则文件（Windows 默认）整体解析失败，报出令人困惑的 `prefix length contains a non-digit`；制表符缩进或分隔的规则行同样被拒绝。现改为按空格、制表符、回车统一切分。新增常驻回归测试。
+- **规则标签此前是死字段**：`Rule.label` 一直为空串，`#` 注释被直接丢弃。现在行尾注释会成为规则标签并在审计报告中回显，操作者可把检出的死规则对回原始配置行。
+
+### 性能
+
+- **核心集合代数 O(|a|·|b|) → O(|a|+|b|)**：`network_intersection` / `network_difference` 原为两两比较 / 逐区间反复相减。新增 `intervals_intersection` / `intervals_difference`，在已规范化的区间数组上做双指针合并。
+- **策略审计消除重复重建**：`prior_set` 对每条规则重算全部前序规则的并集。新增 `prefix_intervals` 增量构建前缀并集，以及 `policy_audit` 一次性产出全部规则的 shadow / owns / dead / impact；CLI 与 `policy_diagnose` 改用批量 API。
+- 实测（CLI 端到端，含约 0.23s 进程启动）：**1000 条有序规则审计 33.3s → 1.513s（约 22 倍）**，输出逐字一致；100 条规则 0.315s → 0.258s。聚合类负载持平。
+- 删除已无引用的 `intersect_intervals` / `subtract_interval` / `prior_set`，消除死代码。
+
+### 验证
+
+- `moon test` **26/26**（新增 3 个回归测试：CRLF/制表符解析、规则标签、`policy_audit` 与逐规则 API 一致性）。
+- 因核心算法变更，历史对拍结论不可直接沿用，故重跑并**将脚本入库于 `tools/`**（此前 3329 组对拍脚本未入库，无法复现）：地址解析 400 组、集合代数交/差 600 组、有序策略 150 组 × 5 维度，全部零分歧。
+- `moon fmt --check`、`moon check --deny-warn` 通过；native / wasm / wasm-gc / js 四后端构建通过；13 个 CLI 子命令冒烟通过。
+
+### 诚实边界新增
+
+- `intervals_intersection` / `intervals_difference` 要求输入已规范化（排序且互不相交），这是换取线性复杂度的代价；公开的 `network_*` API 内部会先规范化。
+- CLI 不读取规则文件：MoonBit 核心库当前无可用的文件系统包，`policy` 子命令只接受命令行参数。
+
 ## [0.5.0] - 2026-12-08
 
 - 修复（安全审计正确性）：`parse_rules` 对空格分隔的多 CIDR 输入（如 `allow 10.0.0.0/8 192.168.0.0/16`）原先静默丢弃第二个网段。审计工具静默丢规则会导致漏报，现改为明确报错并提示使用逗号分隔。新增常驻回归测试。

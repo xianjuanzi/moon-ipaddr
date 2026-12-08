@@ -23,17 +23,18 @@ first-match 不是本项目自造的需求：Microsoft Azure NSG 与 AWS NACL �
 - **集合代数**：`network_union` / `network_intersection` / `network_difference` / `network_complement`，结果规范化为最小 CIDR 块集合。
 - **规范化**：RFC 5952 IPv6 输出（最长零 run 压缩，并列取第一个）；IPv4-mapped 地址用混合记法 `::ffff:192.0.2.1`；CIDR 集合自动聚合。
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
-- **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_family_mismatch` / `policy_diagnose`。规则集须为单一 address family（IPv4 与 IPv6 分别审计，与 AWS NACL 语义一致）。
+- **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_audit` / `policy_family_mismatch` / `policy_diagnose`。规则集须为单一 address family（IPv4 与 IPv6 分别审计，与 AWS NACL 语义一致）。规则行尾的 `#` 注释会成为规则标签并在报告中回显，便于把检出的死规则对回原始配置行；CRLF 换行与制表符缩进均可解析。
 - **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `policy` / `cases` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **23/23**。
-- 与 Python `ipaddress` 标准库差分对拍，累计 **3029** 组、零分歧：
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **26/26**。
+- 与 Python `ipaddress` 标准库差分对拍，累计 **3329** 组、零分歧：
   - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
   - 终审前复测：IPv6 渲染 400、空集/混合 family 关系分类 160、成员判定 240。
-- **策略层差分 300 组**：随机有序规则集（含 IPv6、混合族、allow/deny 交叉、遮蔽与冲突）与独立 Python first-match 引擎逐维度对拍，零分歧。累计 **3329 组**。
+  - 策略层 300 组：随机有序规则集与独立 Python first-match 引擎逐维度对拍。
+- **0.6.0 回归对拍**（脚本已入库于 `tools/`，可复现）：地址解析 400 组、集合代数交/差 600 组、有序策略 150 组×5 维度，全部零分歧。核心集合代数在 0.6.0 由 O(|a|·|b|) 改为 O(|a|+|b|) 双指针合并，因此重跑了全部相关对拍。
 - 四后端构建：`moon build` 的 native / wasm / wasm-gc / js 目标全部通过。
 - 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合、死规则与变更影响均有常驻回归测试。
 - 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；不支持对称差；库只处理纯地址值与网段；策略层默认动作固定为 deny，不解析防火墙规则中的端口与协议字段。完整边界披露见 [TECHNICAL.md](TECHNICAL.md)。
@@ -54,6 +55,11 @@ moon run cmd -- diagnose "10.0.0.0/8,192.168.0.0/16" "10.1.0.0/16"
 moon run cmd -- policy v4 "allow 10.0.0.0/8;deny 10.1.0.0/16;allow 192.168.0.0/24"
 moon run cmd -- cases
 moon run cmd -- demo
+
+# 复现差分对拍（脚本见 tools/README.md）
+python tools/diff_parse.py
+python tools/diff_algebra.py
+python tools/diff_policy.py
 ```
 
 ## 项目信息
@@ -61,4 +67,4 @@ moon run cmd -- demo
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.5.0
+- 版本：0.6.0

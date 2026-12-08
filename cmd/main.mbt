@@ -270,9 +270,9 @@ fn main {
                   )
                 } else {
                   println(@ipaddr.policy_diagnose(rules, v))
-                  for i = 0; i < rules.length(); i = i + 1 {
+                  for a in @ipaddr.policy_audit(rules) {
                     println(
-                      "rule[\{i}] shadow = \{@ipaddr.networks_to_text(@ipaddr.shadow_of(rules, i))} | dead = \{@ipaddr.is_dead_rule(rules, i)} | impact = \{@ipaddr.networks_to_text(@ipaddr.rule_impact(rules, i))}",
+                      "rule[\{a.idx}] shadow = \{@ipaddr.networks_to_text(a.shadow)} | dead = \{a.dead} | impact = \{@ipaddr.networks_to_text(a.impact)}",
                     )
                   }
                 }

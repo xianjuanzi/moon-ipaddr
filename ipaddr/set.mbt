@@ -175,20 +175,6 @@ pub fn networks_to_intervals(nets : Array[Network]) -> Array[AddrInterval] {
 }
 
 ///|
-fn intersect_intervals(a : AddrInterval, b : AddrInterval) -> AddrInterval? {
-  if !same_family(a.version, b.version) {
-    return None
-  }
-  let lo = if u128_cmp(a.lo, b.lo) >= 0 { a.lo } else { b.lo }
-  let hi = if u128_cmp(a.hi, b.hi) <= 0 { a.hi } else { b.hi }
-  if u128_cmp(lo, hi) > 0 {
-    None
-  } else {
-    Some(AddrInterval::new(a.version, lo, hi))
-  }
-}
-
-///|
 /// Union of two network sets, returned as canonical CIDR blocks.
 pub fn network_union(a : Array[Network], b : Array[Network]) -> Array[Network] {
   let all = networks_to_intervals(a)
@@ -199,51 +185,132 @@ pub fn network_union(a : Array[Network], b : Array[Network]) -> Array[Network] {
 }
 
 ///|
+/// Intersection of two normalised interval arrays in O(|a| + |b|).
+///
+/// Both inputs must be sorted and pairwise disjoint — the shape
+/// `normalise_intervals` produces. The two-pointer merge below relies on that
+/// invariant; passing un-normalised input yields an incorrect result.
+///
+/// The previous implementation compared every pair of intervals, which is
+/// O(|a| * |b|). Policy auditing intersects a rule against the union of all
+/// earlier rules, so the quadratic form dominated large rule sets.
+pub fn intervals_intersection(
+  a : Array[AddrInterval],
+  b : Array[AddrInterval],
+) -> Array[AddrInterval] {
+  let out : Array[AddrInterval] = []
+  let mut i = 0
+  let mut j = 0
+  while i < a.length() && j < b.length() {
+    let x = a[i]
+    let y = b[j]
+    let rx = version_rank(x.version)
+    let ry = version_rank(y.version)
+    if rx < ry {
+      i = i + 1
+    } else if rx > ry {
+      j = j + 1
+    } else {
+      let lo = if u128_cmp(x.lo, y.lo) >= 0 { x.lo } else { y.lo }
+      let hi = if u128_cmp(x.hi, y.hi) <= 0 { x.hi } else { y.hi }
+      if u128_cmp(lo, hi) <= 0 {
+        out.push(AddrInterval::new(x.version, lo, hi))
+      }
+      // The interval that ends first cannot overlap anything further along
+      // the other array, because both arrays are disjoint and sorted.
+      if u128_cmp(x.hi, y.hi) <= 0 {
+        i = i + 1
+      } else {
+        j = j + 1
+      }
+    }
+  }
+  out
+}
+
+///|
+/// Difference `a \ b` of two normalised interval arrays in O(|a| + |b|).
+///
+/// Both inputs must be sorted and pairwise disjoint, as produced by
+/// `normalise_intervals`. Adjacent results are impossible: each emitted piece
+/// is a sub-range of one interval of `a`, and distinct intervals of `a` are
+/// never adjacent after normalisation.
+pub fn intervals_difference(
+  a : Array[AddrInterval],
+  b : Array[AddrInterval],
+) -> Array[AddrInterval] {
+  let out : Array[AddrInterval] = []
+  let mut j = 0
+  for x in a {
+    let rx = version_rank(x.version)
+    // Permanently skip `b` intervals that cannot reach `x`: an earlier
+    // family, or one that ends before `x` starts.
+    while j < b.length() {
+      let y = b[j]
+      let ry = version_rank(y.version)
+      if ry < rx || (ry == rx && u128_cmp(y.hi, x.lo) < 0) {
+        j = j + 1
+      } else {
+        break
+      }
+    }
+    let mut lo = x.lo
+    let mut exhausted = false
+    let mut k = j
+    while k < b.length() {
+      let y = b[k]
+      if version_rank(y.version) != rx || u128_cmp(y.lo, x.hi) > 0 {
+        break
+      }
+      // `y` covers part of `[lo, x.hi]`. Emit the gap before it, if any.
+      if u128_cmp(y.lo, lo) > 0 {
+        match u128_pred(y.lo) {
+          Some(gap_hi) => out.push(AddrInterval::new(x.version, lo, gap_hi))
+          None => ()
+        }
+      }
+      match u128_succ(y.hi) {
+        // `y.hi` is U128::max(): nothing after it survives.
+        None => {
+          exhausted = true
+          break
+        }
+        Some(next_lo) =>
+          if u128_cmp(next_lo, x.hi) > 0 {
+            exhausted = true
+            break
+          } else {
+            lo = next_lo
+          }
+      }
+      k = k + 1
+    }
+    if !exhausted {
+      out.push(AddrInterval::new(x.version, lo, x.hi))
+    }
+    // `b` intervals ending at or before `x.hi` cannot overlap any later
+    // interval of `a`, which starts strictly after `x.hi`.
+    while j < b.length() {
+      let y = b[j]
+      if version_rank(y.version) == rx && u128_cmp(y.hi, x.hi) <= 0 {
+        j = j + 1
+      } else {
+        break
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Intersection of two network sets.
 pub fn network_intersection(
   a : Array[Network],
   b : Array[Network],
 ) -> Array[Network] {
-  let parts : Array[AddrInterval] = []
-  let aset = networks_to_intervals(a)
-  let bset = networks_to_intervals(b)
-  for x in aset {
-    for y in bset {
-      match intersect_intervals(x, y) {
-        None => ()
-        Some(iv) => parts.push(iv)
-      }
-    }
-  }
-  intervals_to_networks(parts)
-}
-
-///|
-fn subtract_interval(x : AddrInterval, y : AddrInterval) -> Array[AddrInterval] {
-  if !same_family(x.version, y.version) {
-    return [x]
-  }
-  match intersect_intervals(x, y) {
-    None => [x]
-    Some(ov) => {
-      let out : Array[AddrInterval] = []
-      match u128_pred(ov.lo) {
-        None => ()
-        Some(left_hi) =>
-          if u128_cmp(x.lo, left_hi) <= 0 {
-            out.push(AddrInterval::new(x.version, x.lo, left_hi))
-          }
-      }
-      match u128_succ(ov.hi) {
-        None => ()
-        Some(right_lo) =>
-          if u128_cmp(right_lo, x.hi) <= 0 {
-            out.push(AddrInterval::new(x.version, right_lo, x.hi))
-          }
-      }
-      out
-    }
-  }
+  intervals_to_networks(
+    intervals_intersection(networks_to_intervals(a), networks_to_intervals(b)),
+  )
 }
 
 ///|
@@ -252,24 +319,9 @@ pub fn network_difference(
   a : Array[Network],
   b : Array[Network],
 ) -> Array[Network] {
-  let bs = networks_to_intervals(b)
-  let parts : Array[AddrInterval] = []
-  for x in networks_to_intervals(a) {
-    let mut residual : Array[AddrInterval] = [x]
-    for y in bs {
-      let next : Array[AddrInterval] = []
-      for r in residual {
-        for piece in subtract_interval(r, y) {
-          next.push(piece)
-        }
-      }
-      residual = next
-    }
-    for r in residual {
-      parts.push(r)
-    }
-  }
-  intervals_to_networks(parts)
+  intervals_to_networks(
+    intervals_difference(networks_to_intervals(a), networks_to_intervals(b)),
+  )
 }
 
 ///|
