@@ -1,0 +1,35 @@
+parse|::ffff:192.0.2.1
+parse|10.0.0.1
+parse|bad
+parse|
+cidr|192.168.0.0/24
+cidr|10.0.0.1/8
+cidr|::/00128
+check|192.168.0.5|192.168.0.0/24
+check|10.0.0.5|192.168.0.0/24
+union|10.0.0.0/9,10.128.0.0/9|10.0.0.0/8
+inter|10.0.0.0/8|10.1.0.0/16
+diff|10.0.0.0/8|10.1.0.0/16
+summary|192.168.0.0/25,192.168.0.128/25
+complement|10.1.0.0/16|v4
+complement|2001:db8::/32|v6
+complement|255.255.255.255/32|v4
+size|::/0
+size|0.0.0.0/0
+size|10.0.0.0/8
+diagnose|10.0.0.0/8|10.1.0.0/16
+diagnose|-|10.0.0.0/8
+diagnose|-|-
+policy|v4|allow 10.0.0.0/8;deny 10.1.0.0/16
+policy|v4|allow 10.0.0.0/8 # corp;deny 10.1.0.0/16 # blocked
+policy|v4|allow 10.0.0.0/8 192.168.0.0/16
+policy|v4|allow 10.0.0.0/8;deny ::/0
+policy|v6|allow ::/0;deny 2001:db8::/32
+policy|v4|allow 10.0.0.0/8
+cases|
+demo|
+--help|
+-h|
+version|
+--version|
+parse|--help

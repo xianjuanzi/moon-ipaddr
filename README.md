@@ -25,18 +25,19 @@ first-match 不是本项目自造的需求：Microsoft Azure NSG 与 AWS NACL �
 - **判定**：`network_contains` / `network_overlaps` / `network_subset` / `network_satisfiable` / `network_relation`。
 - **有序策略审计**（`ipaddr/policy.mbt`）：`parse_rules` / `shadow_of` / `is_dead_rule` / `owned_by` / `policy_effective` / `policy_allowed` / `policy_denied` / `policy_conflicts` / `rule_impact` / `policy_audit` / `policy_family_mismatch` / `policy_diagnose`。规则集须为单一 address family（IPv4 与 IPv6 分别审计，与 AWS NACL 语义一致）。规则行尾的 `#` 注释会成为规则标签并在报告中回显，便于把检出的死规则对回原始配置行；CRLF 换行与制表符缩进均可解析。
 - **标准 trait 实现**：`U128` / `IPAddr` / `Network` / `AddrInterval` / `PolicyAction` / `Relation` 均实现 `Eq` / `Compare` / `Hash` / `Show`，下游可直接用 `==`、`sort()`、以及把网段当作 `Map` / `Set` 的键；`IPVersion` 为 `pub(all)`，调用方可直接写 `network_complement(nets, V4)`。
-- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `policy` / `cases` / `demo`；CIDR 集合用逗号分隔，`-` 表示空集。
+- **可运行 CLI**：`parse` / `cidr` / `check` / `union` / `inter` / `diff` / `summary` / `complement` / `size` / `diagnose` / `policy` / `cases` / `demo`，另有 `help` / `--help` / `-h` 与 `version` / `--version`；CIDR 集合用逗号分隔，`-` 表示空集。`--help` 在任意位置都被识别（`parse --help` 打印帮助而非报错）。
 
 ## 验证
 
-- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **33/33**。
+- `moon fmt --check`、`moon check --deny-warn` 通过；`moon test` **34/34**。
 - 与 Python `ipaddress` 标准库差分对拍，累计 **3329** 组、零分歧：
   - 首轮：地址解析 1027、CIDR 规范化与成员判定 306、交并差 240。
   - 复审：地址解析与规范化 393、严格集合代数 183、IPv6/IPv4 补集 40、地址数 40。
   - 终审前复测：IPv6 渲染 400、空集/混合 family 关系分类 160、成员判定 240。
   - 策略层 300 组：随机有序规则集与独立 Python first-match 引擎逐维度对拍。
-- **0.6.0 / 0.7.0 回归对拍**（脚本已入库于 `tools/`，可复现）：地址解析 400 组、集合代数交/差 600 组、有序策略 150 组×5 维度，全部零分歧。0.6.0 将核心集合代数由 O(|a|·|b|) 改为 O(|a|+|b|) 双指针合并；0.7.0 再次改动策略层算法（`policy_conflicts` 与 `policy_audit` 的 impact 计算），因此两次都重跑了全部相关对拍，历史结论不沿用。
-- 四后端构建：`moon build --target wasm` / `wasm-gc` / `js` / `native` 全部通过。
+- **0.6.0 / 0.7.0 / 0.8.0 回归对拍**（脚本已入库于 `tools/`，可复现）：地址解析 400 组、集合代数交/差 600 组、有序策略 150 组×5 维度，全部零分歧。0.6.0 将核心集合代数由 O(|a|·|b|) 改为 O(|a|+|b|) 双指针合并；0.7.0 改动策略层算法（`policy_conflicts` 与 `policy_audit` 的 impact 计算）；0.8.0 改动 CLI 参数分派。三次都重跑了全部对拍——这些脚本驱动的正是 CLI，历史结论不沿用。
+- **四后端行为一致性**（0.8.0 起由 CI 强制）：`moon build --target` 与 `moon test --target` 覆盖 wasm / wasm-gc / js / native，各自 34/34；并对四后端执行 `ci-cases.txt` 的 35 组输入，要求输出逐字节相同。0.8.0 修复了此前 js 后端 CLI 完全失效的缺陷——`@env.args()` 在 js 后端多返回一个元素（`[node, cmd.js, args...]`），原按 `argv[1]` 分派导致 13 个子命令全部静默落入 `help()`。
+- 64 位整数语义经实测跨后端一致：`UInt64` 的移位、位运算与 `reinterpret_as_uint64` 在 wasm 与 js 上结果相同，`U128` 的 `hi`/`lo` 拆分因此可靠。
 - 下游可用性：新增测试直接以 `Map[Network, Int]`、`Map[IPAddr, Int]`、`arr.sort()`、`==`、`Show::to_string` 等方式使用公开类型，确保 trait 实现不是空壳。
 - 穷举与回归：IPv6 全域 `::/0`、以 `U128::max()` 结尾的区间、`/15` 大块切分、主机位严格校验、family 隔离、CIDR 聚合、死规则与变更影响均有常驻回归测试。
 - 已知边界：不支持带 zone id 的 IPv6 字面量（如 `fe80::1%eth0`）；不支持对称差；库只处理纯地址值与网段；策略层默认动作固定为 deny，不解析防火墙规则中的端口与协议字段。完整边界披露见 [TECHNICAL.md](TECHNICAL.md)。
@@ -69,4 +70,4 @@ python tools/diff_policy.py
 - 仓库：`https://github.com/xianjuanzi/moon-ipaddr`
 - GitHub ID：`xianjuanzi`
 - 许可证：Apache-2.0
-- 版本：0.7.0
+- 版本：0.8.0

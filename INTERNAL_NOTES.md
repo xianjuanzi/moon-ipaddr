@@ -5,18 +5,19 @@
 - 许可证：Apache-2.0
 - 仓库：https://github.com/xianjuanzi/moon-ipaddr
 - GitHub ID：xianjuanzi
-- 版本：0.7.0
+- 版本：0.8.0
 - 核心差异（复审后）：现有同类库只做无序集合代数，本项目在其上补两层——① 整族补集 + 集合关系诊断；② 有序 allow/deny 规则的 first-match 策略审计（死规则/遮蔽区间/冲突区域/生效集合/变更影响）。
 - 复用关系：规则文件解析兼容 ipset CLI 行协议，现有 ipset 规则清单可直接读入升级；与 ipset/moonip 是分层互补而非重复竞争。
 - 使用场景：安全组/防火墙规则审计（找出永远不会生效的 deny 规则）、规则合并、路由聚合、IP 白名单差集。
 - 可复现案例：`moon run cmd -- cases`，案例 1 显示两条 deny 规则被前面的 allow 完全遮蔽。
-- 测试：33 个单元测试；与 Python 差分累计 3329 组（集合代数 3029 + 有序策略 300）全部一致；0.6.0 与 0.7.0 回归对拍各 1150 组（解析 400 + 代数 600 + 策略 150×5 维）零分歧，脚本在 `tools/`。
+- 测试：34 个单元测试；与 Python 差分累计 3329 组（集合代数 3029 + 有序策略 300）全部一致；0.6.0/0.7.0/0.8.0 回归对拍各 1150 组（解析 400 + 代数 600 + 策略 150×5 维）零分歧，脚本在 `tools/`。
 - 终审修复（0.5.0）：parse_rules 拒绝空格分隔多 CIDR（此前静默丢弃，审计漏报风险）；policy 拒绝跨 family 规则集（新增 policy_family_mismatch），与 AWS NACL 分族评估语义一致。
 - 自审修复（0.6.0）：① 规则文件 CRLF 换行与制表符分隔此前整体解析失败（Windows 默认换行不可用），已修；② `Rule.label` 此前是死字段，现由行尾 `#` 注释填充并在报告中回显；③ 核心集合代数由 O(|a|·|b|) 改为 O(|a|+|b|) 双指针合并，策略审计改用增量前缀并集 + `policy_audit` 批量 API，1000 条规则审计 33.3s → 1.513s。
 - CLI：parse / cidr / check / union / inter / diff / summary / complement / size / diagnose / policy / cases / demo；CIDR 集合逗号分隔，`-` 表示空集。
 - 终审修复（0.7.0）：① 核心类型此前完全没有标准 trait 实现（下游写 `net1 == net2` 直接编译失败，无法放进 `Map`/`Set`、无法 `sort`），已为 `U128`/`IPAddr`/`Network`/`AddrInterval`/`PolicyAction`/`Relation`/`IPVersion` 补齐 `Eq`/`Compare`/`Hash`/`Show`；② `IPVersion` 此前非 `pub(all)`，外部无法构造 `V4`/`V6`，已改；③ `policy_conflicts` 由 O(n²) 规则对改为按动作分组求交；④ `policy_audit` 的 impact 改用后缀 first-match 标注结构，不再逐条扫描后续规则。`Network` 的 `Eq` 定义在地址区间上不含 `prefix`（保证与集合代数一致）。
+- 终审修复（0.8.0）：① **js 后端上 CLI 完全失效**——`@env.args()` 在 js 后端返回 `[node.exe, cmd.js, args...]`（比 wasm/native 多一个元素），原按 `argv[1]` 分派使 13 个子命令全部静默落入 `help()`；新增 `cli_args` 做 argv 归一化。② CI 原先只跑默认目标（wasm），`--target` 从未被使用，已扩展为三 job（默认 / 后端矩阵 / 跨后端逐字节比对），新增 `ci-cases.txt`。③ CLI 补齐 `version`/`--version`，`--help`/`-h` 在任意位置被识别。④ 实测确认 `UInt64` 移位与位运算在 wasm 与 js 上一致，`U128` 拆分跨后端可靠。
 - 复审修复（0.2.0）：IPv4-mapped 混合记法、前导零前缀、IPv6 补集死循环、移位钳制、空集关系、CLI 友好报错。
 - 差异化外部背书（0.3.1）：Azure NSG 与 AWS NACL 官方文档均明确「首个匹配生效、后续忽略」，并警告拒绝规则须写在宽泛允许之前；本项目 cases 检出的正是这类缺陷。逐字引用在 DIFFERENTIATION.md 第 4.3 节。
-- 四后端实测：native / wasm / wasm-gc / js 构建全部通过。性能：1000 CIDR 聚合约 0.254s（含启动开销）；800 条规则审计 0.764s。
+- 四后端实测：wasm / wasm-gc / js / native 各自 build 并 test（34/34），并对 `ci-cases.txt` 的 35 组输入做逐字节输出比对；本机 wasm/wasm-gc/js 229 行完全一致，native 由 CI 覆盖（本地缺 C 编译器）。性能：1000 CIDR 聚合约 0.248s（含启动开销）；800 条规则审计 0.720s。
 - 已知边界：不支持带 zone id 的 IPv6 字面量（如 fe80::1%eth0）；不支持对称差；策略层默认动作固定 deny，不解析端口与协议；CLI 不读规则文件（核心库无文件系统包）；`intervals_intersection` / `intervals_difference` 要求输入已规范化。完整披露见 TECHNICAL.md。
 - 原创性：全部实现与测试均为 MoonBit 独立编写，非移植项目。

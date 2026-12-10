@@ -55,7 +55,7 @@
 | 地址属性（is_private 等） | — | ✓ | ✓ | — |
 | zone id / 6to4 / Teredo | — | ✓ | ✓ | — |
 | BigInt 地址数 | ✓（文本值） | ✓ | * | — |
-| 多后端 wasm/wasm-gc/js/native | ✓（四后端实测构建通过） | ✓ | 未声明 | 未声明 |
+| 多后端 wasm/wasm-gc/js/native | ✓（四后端 build + test + 输出逐字节比对，CI 强制） | ✓ | 未声明 | 未声明 |
 
 **判定**：解析与基础集合运算确实重叠，已如实标注。
 差异集中在两个现有库均未提供的能力簇：**整族补集 + 集合关系诊断**，以及**有序策略语义**。
@@ -192,7 +192,7 @@ moon run cmd -- policy v4 \
 ## 8. 验证数据（复审新增）
 
 - `moon fmt --check`、`moon check --deny-warn`、`moon build` 通过。
-- `moon test` **33/33**（策略层测试含 11 个，覆盖 ipset 行协议、first-match、冲突区域、变更影响、多余 token 拒绝、跨 family 拒绝、CRLF/制表符解析、规则标签、批量审计一致性、冲突区分组实现等价性、后缀 impact 等价性；另有 5 组标准 trait 实现测试）。
+- `moon test` **34/34**（策略层测试含 11 个，覆盖 ipset 行协议、first-match、冲突区域、变更影响、多余 token 拒绝、跨 family 拒绝、CRLF/制表符解析、规则标签、批量审计一致性、冲突区分组实现等价性、后缀 impact 等价性；另有 5 组标准 trait 实现测试与 1 组 CLI argv 归一化测试）。
 - 策略层差分：300 组随机有序规则集（含 IPv6、混合地址族、allow/deny 交叉、遮蔽与冲突），
   对拍维度为生效 allow/deny、冲突区域、每条规则的遮蔽区间、死规则标记、变更影响区间，
   **300/300 一致**。
@@ -201,12 +201,14 @@ moon run cmd -- policy v4 \
   地址解析 400 组、集合代数交/差 600 组、有序策略 150 组 × 5 维度，零分歧。
 - 0.7.0 因改动策略层算法（`policy_conflicts` 分组求交、`policy_audit` 后缀标注），
   再次重跑上述三个脚本，同样零分歧。
+- 0.8.0 因改动 CLI 参数分派（新增 `cli_args`），而这三个脚本驱动的正是 CLI，
+  第三次全部重跑，同样零分歧。
 - **下游可用性探针**：写一个只依赖公开 API 的外部包，实测发现核心类型此前
   完全没有标准 trait 实现（`net1 == net2` 编译失败、无法作 `Map` 键、无法 `sort`），
   且 `IPVersion` 非 `pub(all)` 导致 `network_complement(nets, V4)` 不可用。
   两项均已修复，并新增测试直接以 `Map[Network, Int]` / `Map[IPAddr, Int]` 作键、
   `arr.sort()` 排序混合 family 数组，确保 trait 实现不是空壳。
-- 四后端构建：`moon build --target wasm` / `wasm-gc` / `js` / native 全部通过。
+- **四后端行为一致性（0.8.0）**：wasm / wasm-gc / js / native 各自 build **并 test**（34/34），并对 `ci-cases.txt` 的 35 组输入做逐字节输出比对，由 CI 的 `cross-backend-agreement` job 强制。此前只验证「构建通过」，实测因此发现 js 后端 CLI 完全失效（`@env.args()` 多返回一个元素，13 个子命令全部静默落入 `help()`）。同时实测确认 `UInt64` 移位与位运算在 wasm 与 js 上一致。
 - 性能（CLI 端到端，含约 0.21s 进程启动开销）：1000 个 IPv4 CIDR 聚合 0.254s，
   1000 个 IPv6 CIDR 聚合 0.297s，100 条有序规则审计 0.252s，
   800 条有序规则审计 0.764s（0.6.0 为 0.925s，0.5.0 的 1000 条为 33.3s）。无指数退化。

@@ -17,3 +17,50 @@ jobs:
       - run: moon build
       - run: moon test
       - run: moon run cmd -- demo
+
+  # Every backend the project claims to support is built *and* tested, not
+  # just the default one. The js backend returns a different argv shape from
+  # `@env.args()` (`[node, script.js, args...]`), which silently broke CLI
+  # dispatch while the default-target job stayed green -- so the backends are
+  # also compared against each other on identical inputs.
+  backends:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm, wasm-gc, js, native]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hustcer/setup-moonbit@v1
+      - run: moon build --target ${{ matrix.target }}
+      - run: moon test --target ${{ matrix.target }}
+
+  cross-backend-agreement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hustcer/setup-moonbit@v1
+      - name: Capture CLI output per backend
+        run: |
+          set -euo pipefail
+          run_all() {
+            out="$1"; shift
+            : > "$out"
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              IFS='|' read -ra P <<< "$line"
+              echo "### $line" >> "$out"
+              moon run cmd --target "$1" -- "${P[@]}" >> "$out" 2>&1
+            done < ci-cases.txt
+          }
+          run_all out-wasm.txt wasm
+          run_all out-wasm-gc.txt wasm-gc
+          run_all out-js.txt js
+          run_all out-native.txt native
+      - name: Outputs must be byte-identical across backends
+        run: |
+          set -euo pipefail
+          for t in wasm-gc js native; do
+            diff -u out-wasm.txt "out-$t.txt"
+            echo "wasm vs $t: identical"
+          done

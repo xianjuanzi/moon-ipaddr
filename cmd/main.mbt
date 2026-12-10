@@ -41,6 +41,26 @@ fn help() -> Unit {
   println("    rule format: allow|deny <cidr,cidr>  (no prefix means allow)")
   println("  cases                         run two real-world policy audits")
   println("  demo                          run all operations")
+  println("  help | --help | -h            show this help")
+  println("  version | --version           show the library version")
+}
+
+///|
+/// Whether `arg` is a help request. Recognised anywhere in the argument
+/// vector, so `parse --help` prints help instead of reporting that
+/// `--help` is not a valid address.
+fn wants_help(argv : Array[String]) -> Bool {
+  for arg in argv {
+    if arg == "--help" || arg == "-h" {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn version_text() -> String {
+  "moon-ipaddr 0.8.0 (MoonBit, Apache-2.0)"
 }
 
 ///|
@@ -152,37 +172,78 @@ fn demo() -> Unit {
 }
 
 ///|
+/// Whether `arg` looks like the script path a JavaScript host prepends to
+/// the argument vector.
+fn looks_like_script_path(arg : String) -> Bool {
+  arg.has_suffix(".js") || arg.has_suffix(".mjs") || arg.has_suffix(".cjs")
+}
+
+///|
+/// Normalise `@env.args()` into `[subcommand, args...]`.
+///
+/// The shape of the raw argument vector is backend-dependent: the wasm,
+/// wasm-gc and native backends yield `[program, args...]`, while the js
+/// backend yields `[node, script.js, args...]` because the runtime is
+/// launched through an interpreter. Dispatching on `argv[1]` therefore made
+/// every subcommand silently fall through to `help()` on the js backend —
+/// the CLI looked present but did nothing. Drop leading entries that are the
+/// program path or an interpreter's script path, so the first remaining
+/// element is always the subcommand.
+fn cli_args(raw : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  let mut i = 0
+  while i < raw.length() {
+    let arg = raw[i]
+    if out.length() == 0 && (i == 0 || looks_like_script_path(arg)) {
+      i = i + 1
+      continue
+    }
+    out.push(arg)
+    i = i + 1
+  }
+  out
+}
+
+///|
 fn main {
-  let argv = @env.args()
-  if argv.length() < 2 {
+  let argv = cli_args(@env.args())
+  if argv.length() < 1 {
     help()
     return
   }
-  match argv[1] {
+  match argv[0] {
     "help" => help()
+    "version" | "--version" => println(version_text())
+    _ => if wants_help(argv) { help() } else { dispatch(argv) }
+  }
+}
+
+///|
+fn dispatch(argv : Array[String]) -> Unit {
+  match argv[0] {
     "parse" =>
-      if argv.length() < 3 {
+      if argv.length() < 2 {
         help()
       } else {
-        match @ipaddr.parse_ip(argv[2]) {
+        match @ipaddr.parse_ip(argv[1]) {
           Ok(v) => println(@ipaddr.ip_to_string(v))
           Err(e) => println("error: \{e}")
         }
       }
     "cidr" =>
-      if argv.length() < 3 {
+      if argv.length() < 2 {
         help()
       } else {
-        match @ipaddr.parse_network(argv[2]) {
+        match @ipaddr.parse_network(argv[1]) {
           Ok(n) => println(@ipaddr.network_to_string(n))
           Err(e) => println("error: \{e}")
         }
       }
     "check" =>
-      if argv.length() < 4 {
+      if argv.length() < 3 {
         help()
       } else {
-        match (@ipaddr.parse_ip(argv[2]), @ipaddr.parse_network(argv[3])) {
+        match (@ipaddr.parse_ip(argv[1]), @ipaddr.parse_network(argv[2])) {
           (Ok(addr), Ok(net)) =>
             println(
               "\{@ipaddr.ip_to_string(addr)} in \{@ipaddr.network_to_string(net)} = \{@ipaddr.network_contains(net, addr)}",
@@ -192,12 +253,12 @@ fn main {
         }
       }
     "union" | "inter" | "diff" =>
-      if argv.length() < 4 {
+      if argv.length() < 3 {
         help()
       } else {
-        match (net_set(argv[2]), net_set(argv[3])) {
+        match (net_set(argv[1]), net_set(argv[2])) {
           (Ok(a), Ok(b)) => {
-            let result = match argv[1] {
+            let result = match argv[0] {
               "union" => @ipaddr.network_union(a, b)
               "inter" => @ipaddr.network_intersection(a, b)
               _ => @ipaddr.network_difference(a, b)
@@ -209,23 +270,23 @@ fn main {
         }
       }
     "summary" =>
-      if argv.length() < 3 {
+      if argv.length() < 2 {
         help()
       } else {
-        match net_set(argv[2]) {
+        match net_set(argv[1]) {
           Ok(a) =>
             println(@ipaddr.networks_to_text(@ipaddr.network_union(a, [])))
           Err(e) => println("error: \{e}")
         }
       }
     "complement" =>
-      if argv.length() < 4 {
+      if argv.length() < 3 {
         help()
       } else {
-        match net_set(argv[2]) {
+        match net_set(argv[1]) {
           Err(e) => println("error: \{e}")
           Ok(a) =>
-            match @ipaddr.parse_ip_version(argv[3]) {
+            match @ipaddr.parse_ip_version(argv[2]) {
               Err(e) => println("error: \{e}")
               Ok(v) =>
                 println(
@@ -235,38 +296,38 @@ fn main {
         }
       }
     "size" =>
-      if argv.length() < 3 {
+      if argv.length() < 2 {
         help()
       } else {
-        match @ipaddr.parse_network(argv[2]) {
+        match @ipaddr.parse_network(argv[1]) {
           Ok(n) => println(@ipaddr.network_size_text(n))
           Err(e) => println("error: \{e}")
         }
       }
     "diagnose" =>
-      if argv.length() < 4 {
+      if argv.length() < 3 {
         help()
       } else {
-        match (net_set(argv[2]), net_set(argv[3])) {
+        match (net_set(argv[1]), net_set(argv[2])) {
           (Ok(a), Ok(b)) => println(@ipaddr.network_diagnose(a, b))
           (Err(e), _) => println("error: \{e}")
           (_, Err(e)) => println("error: \{e}")
         }
       }
     "policy" =>
-      if argv.length() < 4 {
+      if argv.length() < 3 {
         help()
       } else {
-        match @ipaddr.parse_ip_version(argv[2]) {
+        match @ipaddr.parse_ip_version(argv[1]) {
           Err(e) => println("error: \{e}")
           Ok(v) =>
-            match rule_set_args(argv, 3) {
+            match rule_set_args(argv, 2) {
               Err(e) => println("error: \{e}")
               Ok(rules) => {
                 let mismatch = @ipaddr.policy_family_mismatch(rules, v)
                 if mismatch >= 0 {
                   println(
-                    "error: rule[\{mismatch}] contains a CIDR of a different address family than \{argv[2]}; audit IPv4 and IPv6 rules separately",
+                    "error: rule[\{mismatch}] contains a CIDR of a different address family than \{argv[1]}; audit IPv4 and IPv6 rules separately",
                   )
                 } else {
                   println(@ipaddr.policy_diagnose(rules, v))
@@ -284,4 +345,24 @@ fn main {
     "demo" => demo()
     _ => help()
   }
+}
+
+///|
+test "cli_args normalises backend-dependent argv shapes" {
+  // wasm / wasm-gc / native: [program, args...]
+  inspect(cli_args(["prog.wasm", "parse", "10.0.0.1"]).length(), content="2")
+  inspect(cli_args(["prog.wasm", "parse", "10.0.0.1"])[0], content="parse")
+  // js: [node, script.js, args...] -- both leading paths are dropped, so the
+  // subcommand lands at index 0 exactly as on the other backends.
+  let js = cli_args(["node.exe", "cmd.js", "policy", "v4"])
+  inspect(js.length(), content="2")
+  inspect(js[0], content="policy")
+  inspect(js[1], content="v4")
+  // Empty argv and program-only argv both yield no subcommand.
+  inspect(cli_args([]).length(), content="0")
+  inspect(cli_args(["prog.wasm"]).length(), content="0")
+  // A real argument ending in .js after the subcommand is never dropped.
+  let keep = cli_args(["node.exe", "cmd.js", "parse", "weird.js"])
+  inspect(keep.length(), content="2")
+  inspect(keep[1], content="weird.js")
 }
