@@ -1,0 +1,8 @@
+# Keep text files LF in the working tree on every platform.
+#
+# The CI compares the example's output byte-for-byte against
+# examples/audit.expected.txt and runs `moon fmt --check`, so a Windows
+# checkout that rewrites LF as CRLF would produce spurious failures. The
+# repository stores LF (see `git ls-files --eol`); this file makes the
+# checkout honour that on Windows as well.
+* text=auto eol=lf
