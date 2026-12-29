@@ -203,6 +203,13 @@ moon run cmd -- policy v4 \
   再次重跑上述三个脚本，同样零分歧。
 - 0.8.0 因改动 CLI 参数分派（新增 `cli_args`），而这三个脚本驱动的正是 CLI，
   第三次全部重跑，同样零分歧。
+- 0.9.0 因升级工具链至 `moonc v1.0.0-rc3`（验收要求 `moonc ≥ 1.0.0-rc3`），
+  第四次全部重跑，同样零分歧；且 `ci-cases.txt` 的 229 行输出在新旧工具链上
+  **逐字节相同**，说明迁移未改变任何可观察行为。自 0.9.0 起这三个脚本由 CI 的
+  `differential` job 在每次提交时重跑。
+- **常驻下游示例**：`examples/audit` 是只依赖公开 API 的可执行包，
+  覆盖策略审计、集合代数、规范化渲染与 trait 可组合性，
+  输出由 `examples/audit.expected.txt` 固化并由 CI 在三个平台上逐字节比对。
 - **下游可用性探针**：写一个只依赖公开 API 的外部包，实测发现核心类型此前
   完全没有标准 trait 实现（`net1 == net2` 编译失败、无法作 `Map` 键、无法 `sort`），
   且 `IPVersion` 非 `pub(all)` 导致 `network_complement(nets, V4)` 不可用。

@@ -1,0 +1,57 @@
+== 1. ordered allow/deny audit (first-match) ==
+== policy audit (first-match, v4) ==
+rules = 5
+[0] allow 10.0.0.0/8 -> active  # corporate range
+[1] deny 10.1.0.0/16 -> DEAD (fully shadowed)  # DMZ must stay blocked
+[2] allow 10.1.0.0/24 -> DEAD (fully shadowed)  # jump hosts
+[3] deny 192.168.0.0/16 -> active  # lab network
+[4] allow 192.168.0.0/24 -> DEAD (fully shadowed)  # lab exception
+effective allow = 10.0.0.0/8
+effective deny  = 192.168.0.0/16
+conflict zones = 10.1.0.0/16, 192.168.0.0/24
+default action = deny
+rule[0] allow "corporate range" dead=false
+  shadowed = 
+  owns     = 10.0.0.0/8
+  impact   = 10.0.0.0/8
+rule[1] deny "DMZ must stay blocked" dead=true
+  shadowed = 10.1.0.0/16
+  owns     = 
+  impact   = 
+rule[2] allow "jump hosts" dead=true
+  shadowed = 10.1.0.0/24
+  owns     = 
+  impact   = 
+rule[3] deny "lab network" dead=false
+  shadowed = 
+  owns     = 192.168.0.0/16
+  impact   = 192.168.0.0/24
+rule[4] allow "lab exception" dead=true
+  shadowed = 192.168.0.0/24
+  owns     = 
+  impact   = 
+effective allow = 10.0.0.0/8
+effective deny  = 192.168.0.0/16
+conflict zones  = 10.1.0.0/16, 192.168.0.0/24
+
+== 2. CIDR set algebra ==
+A          = 10.0.0.0/9, 10.128.0.0/9
+B          = 10.1.0.0/16
+A union B  = 10.0.0.0/8
+A inter B  = 10.1.0.0/16
+A minus B  = 10.0.0.0/16, 10.2.0.0/15, 10.4.0.0/14, 10.8.0.0/13, 10.16.0.0/12, 10.32.0.0/11, 10.64.0.0/10, 10.128.0.0/9
+not A (v4) = 8 blocks, first 0.0.0.0/5, last 128.0.0.0/1
+relation   = SUPERSET (B is contained in A)
+size of B  = 65536 addresses
+10.1.2.3 in B = true
+
+== 3. canonical rendering ==
+2001:0db8:0000:0000:0000:0000:0000:0001 -> 2001:db8::1
+::ffff:192.0.2.1 -> ::ffff:192.0.2.1
+:: -> ::
+1.2.3.04 rejected: octet has a leading zero
+
+== 4. composability: Eq / Compare / Hash / Show ==
+sorted   = 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/24
+map hit  = true
+equal    = true

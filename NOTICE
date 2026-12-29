@@ -1,0 +1,29 @@
+moon-ipaddr
+Copyright 2026 MoonBit Hackathon contributor
+
+This product includes software developed as an original MoonBit
+implementation for the 2026 MoonBit Open Source Competition.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------
+Third-party components
+--------------------------------------------------------------------------
+
+Runtime dependency:
+
+  * moonbitlang/core (the MoonBit standard library), Apache License 2.0.
+    Used unmodified through the toolchain; no source from it is copied into
+    this repository.
+
+Development-time only, not shipped and not linked:
+
+  * CPython `ipaddress` standard library (PSF License) is used as the
+    reference oracle by tools/diff_parse.py and tools/diff_algebra.py.
+    No code from it is copied into this repository.
+  * The first-match reference engine in tools/diff_policy.py is an
+    independent implementation written for this project.
+
+All MoonBit sources under `ipaddr/`, `cmd/` and `examples/` are original work
+written for this project; the project is not a port or a fork of any existing
+library.

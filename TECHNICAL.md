@@ -137,13 +137,40 @@ wasm 与 js 上结果相同，`U128` 的 `hi`/`lo` 拆分因此跨后端可靠�
 
 ### 4.4 CI 的对应改动
 
-CI 从单一 job 扩展为三个：
+0.8.0 把 CI 从单一 job 扩展为三个；0.9.0 再补三项，使其覆盖验收关心的每一类风险：
 
-1. `build-and-test`：原有 fmt / check / build / test / demo（默认目标）。
-2. `backends`：矩阵覆盖 wasm / wasm-gc / js / native，各自 build **并 test**。
+1. `build-and-test`（0.9.0 起为 **ubuntu / macOS / windows 矩阵**）：
+   moonc 版本下限断言 → fmt → check → build → test → **release test** → demo →
+   **示例黄金输出逐字节比对**。
+2. `backends`：矩阵覆盖 wasm / wasm-gc / js / native，各自 build **并 test**（含 `--release`）。
 3. `cross-backend-agreement`：四后端跑同一组输入，要求输出逐字节一致。
+4. `differential`（0.9.0 新增）：每次提交重跑 `tools/` 三个对拍脚本。
 
-这是本轮最重要的结构性改动：把「声称支持四后端」变成**每次提交都被验证的事实**。
+两点说明：
+
+- **版本断言**：`hustcer/setup-moonbit@v1` 安装的是「当前最新」，属于外部可变输入。
+  CI 解析 `moon version --all`，在低于 1.0.0-rc3 时直接失败，避免工具链回退被静默放过。
+- **Windows runner**：`parse_rules` 的 CRLF / 制表符兼容是 0.6.0 修复的实质缺陷，
+  但此前只在本机验证过；在 windows-latest 上跑测试与示例，使该声称获得平台背书。
+
+### 4.5 工具链迁移：moonc 0.10.21 → 1.0.0-rc3（0.9.0）
+
+验收要求 `moonc ≥ 1.0.0-rc3`，而本项目此前在 `moonc v0.10.21`（2026-11-16）上开发，
+属于硬性不达标项。迁移到 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`
+（core `1.0.0-rc3+59b6157b9`）后全量重跑：
+
+| 项目 | 结果 |
+|---|---|
+| `moon fmt --check` | 零差异 |
+| `moon check --deny-warn`、`moon check --target all --deny-warn` | 0 警告 |
+| `moon test`（默认目标） | 34/34 |
+| `moon build/test --target wasm / wasm-gc / js` | 各自 34/34 |
+| `tools/` 三套对拍 | 解析 400 / 代数 600 / 策略 150×5 维，零分歧 |
+| `ci-cases.txt` 229 行输出 | 与 v0.10.21 工具链**逐字节相同** |
+
+最后一行是关键证据：工具链升级没有改变任何可观察行为。
+本机仍无系统 C 编译器（工具链自带的 tcc 缺少 `ar`，无法完成 native 链接），
+native 后端继续由 CI 的 ubuntu runner 覆盖。
 
 ## 5. 性能
 
@@ -215,7 +242,8 @@ CLI 端到端计时（含约 0.21s 进程启动开销，取 3 次最小）：
    额外注入其他前导参数（例如调试器包裹一层），子命令位置可能偏移。
    该情形在当前四个后端上均未出现，且 CI 会以逐字节比对持续监控。
 12. **native / llvm 后端未在本机实测**。本机缺系统 C 编译器（`cc`/`gcc`/`clang`
-   均无），llvm 后端需 nightly 工具链；两者由 CI 的 ubuntu runner 覆盖。
+   均无；工具链自带的 tcc 缺少 `ar`，无法完成 native 链接），llvm 后端需 nightly
+   工具链；两者由 CI 的 ubuntu runner 覆盖（`backends` 与 `cross-backend-agreement`）。
 
 ## 7. 作为库的可组合性：标准 trait 实现
 
@@ -252,13 +280,18 @@ CLI 端到端计时（含约 0.21s 进程启动开销，取 3 次最小）：
 ## 8. 事实一致性
 
 `README.md`、`CHANGELOG.md`、`DEVELOPMENT_LOG.md`、`INTERNAL_NOTES.md`、
-`DIFFERENTIATION.md`、`申报书.md` 中的版本号（0.8.0）、测试数（34/34）、
-差分数据（历史 3329 组 + 0.6.0/0.7.0/0.8.0 回归各 1150 组）、CLI 命令数（13）
+`DIFFERENTIATION.md` 中的版本号（0.9.0）、测试数（34/34）、
+差分数据（历史 3329 组 + 0.6.0/0.7.0/0.8.0/0.9.0 回归各 1150 组）、CLI 命令数（13）
 与代码和 CI 保持一致。
 
 `tools/` 下的三个对拍脚本是回归结论的可复现依据。0.8.0 改动了 CLI 的参数分派
 （新增 `cli_args`），而这三个脚本驱动的正是 CLI，因此同样全部重跑：
-解析 400、代数交/差 600、策略 150×5 维，零分歧。
+解析 400、代数交/差 600、策略 150×5 维，零分歧。0.9.0 升级了工具链，
+三套脚本再次全部重跑，结论不变；并且自 0.9.0 起由 CI 的 `differential` job
+在每次提交时重跑，文档中的「零分歧」不再是一次性结论。
 
 `ci-cases.txt` 是跨后端一致性验证的输入清单，CI 的
 `cross-backend-agreement` job 直接读取该文件。
+
+`examples/audit.expected.txt` 是示例程序的黄金输出，CI 的 `build-and-test` job
+在三个平台上逐字节比对；README 中的库用法片段在写入前以临时包实际编译运行验证过。

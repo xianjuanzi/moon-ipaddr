@@ -8,15 +8,74 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    name: check & test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: hustcer/setup-moonbit@v1
+
+      # The acceptance criteria require moonc >= 1.0.0-rc3. `setup-moonbit`
+      # installs whatever is current, so the requirement is asserted rather
+      # than assumed: a toolchain rollback must fail the build, not silently
+      # pass with an older compiler.
+      - name: Require moonc >= 1.0.0-rc3
+        shell: bash
+        run: |
+          set -euo pipefail
+          moon version --all
+          raw=$(moon version --all | tr -d '\r' | grep -oE 'moonc v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?' | head -n 1)
+          if [ -z "$raw" ]; then
+            echo "::error::cannot determine the moonc version"
+            exit 1
+          fi
+          core=${raw#moonc v}
+          base=${core%%-*}
+          rc=999999
+          case "$core" in
+            *-rc*) rc=${core##*-rc} ;;
+          esac
+          IFS=. read -r maj min pat <<< "$base"
+          ok=0
+          if [ "$maj" -gt 1 ]; then
+            ok=1
+          elif [ "$maj" -eq 1 ]; then
+            if [ "$min" -gt 0 ]; then
+              ok=1
+            elif [ "$min" -eq 0 ]; then
+              if [ "$pat" -gt 0 ]; then
+                ok=1
+              elif [ "$pat" -eq 0 ] && [ "$rc" -ge 3 ]; then
+                ok=1
+              fi
+            fi
+          fi
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::moonc $core is older than the required 1.0.0-rc3"
+            exit 1
+          fi
+          echo "moonc $core satisfies >= 1.0.0-rc3"
+
       - run: moon fmt --check
       - run: moon check --deny-warn
       - run: moon build
       - run: moon test
+      - run: moon test --release
       - run: moon run cmd -- demo
+
+      # The example is a downstream consumer of the public API only, and its
+      # output is committed, so a behaviour change cannot slip through as a
+      # silently different sample. Running it on Windows as well backs the
+      # claim that CRLF rule text parses identically on that platform.
+      - name: Example output must match the committed golden file
+        shell: bash
+        run: |
+          set -euo pipefail
+          moon run examples/audit > audit.out 2>&1
+          diff -u examples/audit.expected.txt audit.out
 
   # Every backend the project claims to support is built *and* tested, not
   # just the default one. The js backend returns a different argv shape from
@@ -24,6 +83,7 @@ jobs:
   # dispatch while the default-target job stayed green -- so the backends are
   # also compared against each other on identical inputs.
   backends:
+    name: backend ${{ matrix.target }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -34,6 +94,7 @@ jobs:
       - uses: hustcer/setup-moonbit@v1
       - run: moon build --target ${{ matrix.target }}
       - run: moon test --target ${{ matrix.target }}
+      - run: moon test --target ${{ matrix.target }} --release
 
   cross-backend-agreement:
     runs-on: ubuntu-latest
@@ -64,3 +125,21 @@ jobs:
             diff -u out-wasm.txt "out-$t.txt"
             echo "wasm vs $t: identical"
           done
+
+  # The differential claims in README.md / TECHNICAL.md are reproducible
+  # scripts in tools/. Running them here means the documented "zero
+  # mismatches" is re-checked on every push instead of asserted once.
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hustcer/setup-moonbit@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Differential validation against the reference implementations
+        run: |
+          set -euo pipefail
+          python tools/diff_parse.py
+          python tools/diff_algebra.py
+          python tools/diff_policy.py

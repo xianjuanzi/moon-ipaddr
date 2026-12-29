@@ -1,0 +1,5 @@
+import {
+  "xianjuanzi/moon-ipaddr/ipaddr",
+}
+
+pkgtype(kind: "executable")

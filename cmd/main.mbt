@@ -60,7 +60,7 @@ fn wants_help(argv : Array[String]) -> Bool {
 
 ///|
 fn version_text() -> String {
-  "moon-ipaddr 0.8.0 (MoonBit, Apache-2.0)"
+  "moon-ipaddr 0.9.0 (MoonBit, Apache-2.0)"
 }
 
 ///|

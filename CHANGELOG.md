@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.9.0] - 2026-12-29
+
+### 变更
+
+- **工具链迁移至 moonc 1.0.0-rc3**。验收要求 `moonc ≥ 1.0.0-rc3`，而本项目此前
+  一直在 `moonc v0.10.21`（2026-11-16）上开发与验证，属于硬性不达标项。
+  现已在 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`（core `1.0.0-rc3`）上
+  全量重跑：`moon fmt --check`、`moon check --deny-warn`、
+  `moon check --target all --deny-warn`、wasm / wasm-gc / js 的 build 与 test、
+  以及 `tools/` 三套对拍脚本，全部通过。
+  **迁移无行为变化**：同一组 35 条 CLI 用例（`ci-cases.txt`）在新旧工具链上的
+  229 行输出逐字节相同。
+
+### 新增
+
+- **可运行示例包 `examples/audit`**：一个只依赖公开 API 的下游程序，覆盖有序策略
+  审计、集合代数、规范化渲染与 trait 可组合性（`sort` / `Map` 键 / `==`）。
+  输出固化在 `examples/audit.expected.txt`，由 CI 逐字节比对，示例不会与实际行为脱节。
+  它同时把 0.7.0 临时探针包做的「下游可用性」检查变成常驻验证。
+- **CI 加固**：
+  - `build-and-test` 由单一 ubuntu 扩展为 **ubuntu / macOS / windows 三平台矩阵**，
+    新增 `moon test --release` 与示例黄金输出比对；Windows 通过同时背书
+    「CRLF 规则文本可解析」这一声称。
+  - 新增 **moonc 版本下限断言**：解析 `moon version --all`，低于 1.0.0-rc3 直接失败，
+    工具链回退不再静默通过。
+  - `backends` 矩阵增加 `--release` 测试。
+  - 新增 `differential` job：每次提交重跑 `tools/` 三个对拍脚本，
+    使文档中的「零分歧」成为被持续验证的事实而非一次性结论。
+- **NOTICE**：声明运行时唯一依赖为 `moonbitlang/core`（Apache-2.0），
+  对拍用的 CPython `ipaddress` 仅作测试期参考实现，仓库内无第三方源码拷贝。
+
+### 验证
+
+- `moon test` **34/34**，`moon test --release` **34/34**；wasm / wasm-gc / js 各自 34/34
+  （native 本机无系统 C 编译器，由 CI 的 ubuntu runner 覆盖）。
+- 三后端 `ci-cases.txt` 输出 229 行逐字节一致，且与旧工具链输出逐字节一致。
+- 回归对拍：解析 400、代数交/差 600、策略 150×5 维，零分歧。
+- README 中的库用法片段以临时包形式实际编译并运行验证（`moon check --deny-warn` 通过），
+  验证后删除，不进入发布内容。
+
 ## [0.8.0] - 2026-12-09
 
 ### 修复
