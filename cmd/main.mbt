@@ -39,6 +39,8 @@ fn help() -> Unit {
   println("  diagnose <cidr,cidr> <cidr,..> explain relation of two CIDR sets")
   println("  policy <v4|v6> <rule;rule;..> audit ordered allow/deny rules")
   println("    rule format: allow|deny <cidr,cidr>  (no prefix means allow)")
+  println("    a multi-line argument is read as a whole rule file:")
+  println("      policy v4 \"$(cat rules.txt)\"")
   println("  cases                         run two real-world policy audits")
   println("  demo                          run all operations")
   println("  help | --help | -h            show this help")
@@ -60,7 +62,7 @@ fn wants_help(argv : Array[String]) -> Bool {
 
 ///|
 fn version_text() -> String {
-  "moon-ipaddr 0.9.0 (MoonBit, Apache-2.0)"
+  "moon-ipaddr 0.10.0 (MoonBit, Apache-2.0)"
 }
 
 ///|
@@ -70,9 +72,23 @@ fn rule_set(text : String) -> Result[Array[@ipaddr.Rule], String] {
 }
 
 ///|
-/// Read rules from the remaining CLI arguments. Accept both
-/// `policy v4 "allow 10.0.0.0/8;deny 10.1.0.0/16"` and the more natural
-/// `policy v4 allow 10.0.0.0/8 deny 10.1.0.0/16`.
+/// Whether `text` spans several lines. A multi-line argument is already a
+/// complete rule set in the line protocol, so it must be handed to
+/// `parse_rules` verbatim.
+fn is_multiline(text : String) -> Bool {
+  text.contains("\n") || text.contains("\r")
+}
+
+///|
+/// Read rules from the remaining CLI arguments. Accept all of:
+///
+/// - `policy v4 "allow 10.0.0.0/8;deny 10.1.0.0/16"` (semicolon separated),
+/// - `policy v4 allow 10.0.0.0/8 deny 10.1.0.0/16` (action/CIDR pairs),
+/// - `policy v4 "$(cat rules.txt)"` (a whole rule file as one argument).
+///
+/// The last form is why multi-line arguments bypass the `;` splitting: a
+/// trailing `# label` may legitimately contain a semicolon, and splitting on
+/// it would turn the rest of the label into a bogus CIDR.
 fn rule_set_args(
   argv : Array[String],
   start : Int32,
@@ -87,6 +103,9 @@ fn rule_set_args(
       }
       lines.push("\{arg} \{argv[i + 1]}")
       i = i + 2
+    } else if is_multiline(arg) {
+      lines.push(arg)
+      i = i + 1
     } else {
       for part in arg.split(";").collect() {
         lines.push(part.to_owned())
@@ -365,4 +384,64 @@ test "cli_args normalises backend-dependent argv shapes" {
   let keep = cli_args(["node.exe", "cmd.js", "parse", "weird.js"])
   inspect(keep.length(), content="2")
   inspect(keep[1], content="weird.js")
+}
+
+///|
+test "rule_set_args accepts a whole rule file as one argument" {
+  // A multi-line argument is a complete rule set; a `;` inside a trailing
+  // label must not be treated as a rule separator.
+  let file = "allow 10.0.0.0/8 # corp; internal\ndeny 10.1.0.0/16 # DMZ\n"
+  let rules = match rule_set_args([file], 0) {
+    Ok(v) => v
+    Err(e) => {
+      println("unexpected: \{e}")
+      panic()
+    }
+  }
+  inspect(rules.length(), content="2")
+  inspect(rules[0].label, content="corp; internal")
+  inspect(@ipaddr.action_text(rules[1].action), content="deny")
+}
+
+///|
+test "rule_set_args keeps the single-line forms working" {
+  // Semicolon separated, one argument.
+  let semi = match rule_set_args(["allow 10.0.0.0/8;deny 10.1.0.0/16"], 0) {
+    Ok(v) => v
+    Err(e) => {
+      println("unexpected: \{e}")
+      panic()
+    }
+  }
+  inspect(semi.length(), content="2")
+  // Action/CIDR pairs spread over several arguments.
+  let pairs = match
+    rule_set_args(["allow", "10.0.0.0/8", "deny", "10.1.0.0/16"], 0) {
+    Ok(v) => v
+    Err(e) => {
+      println("unexpected: \{e}")
+      panic()
+    }
+  }
+  inspect(pairs.length(), content="2")
+  inspect(@ipaddr.networks_to_text(pairs[1].set), content="10.1.0.0/16")
+  // A dangling action is still an error rather than a silently dropped rule.
+  match rule_set_args(["allow"], 0) {
+    Err(e) => inspect(e, content="action allow has no CIDR set")
+    Ok(_) => {
+      println("expected an error for a dangling action")
+      panic()
+    }
+  }
+  // CRLF rule files survive the same path.
+  let crlf = match
+    rule_set_args(["allow 10.0.0.0/8 # corp\r\ndeny 10.1.0.0/16 # DMZ\r\n"], 0) {
+    Ok(v) => v
+    Err(e) => {
+      println("unexpected: \{e}")
+      panic()
+    }
+  }
+  inspect(crlf.length(), content="2")
+  inspect(crlf[1].label, content="DMZ")
 }

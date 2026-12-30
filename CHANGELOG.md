@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.10.0] - 2026-12-30
+
+### 修复
+
+- **整份规则文件作为单个参数传入时，行尾标签中的分号被误判为规则分隔符**。
+  `rule_set_args` 对任何非 `allow` / `deny` 的参数一律按 `;` 切分，而规则文件
+  正是以单个多行参数的形式传入的，因此
+  `allow 10.0.0.0/8 # corp; internal` 会把 `internal` 解析成一个非法 CIDR 并
+  报 `invalid CIDR internal`。现改为：多行参数绕过 `;` 切分、直接交给
+  `parse_rules`（它本就按行处理）；单行的两种既有形式（`;` 分隔、
+  action/CIDR 成对）行为不变。新增两个常驻测试。
+
+  这一修复使「读取规则文件」在不引入文件系统依赖的前提下成为可用能力：
+
+  ```bash
+  moon run cmd -- policy v4 "$(cat examples/rules.txt)"
+  ```
+
+  CLI 本身仍不打开文件：`moonbitlang/core/async/fs` 只支持 native 与 wasm，
+  在 wasm-gc 与 js 上不可用，若在 CLI 内读文件会使同一子命令在四个后端上
+  行为分叉，与「四后端输出逐字节一致」的核心声称冲突。
+
+### 新增
+
+- `examples/rules.txt`：一份可直接审计的示例规则文件（含 `#` 标签）。
+- CLI `help` 增加规则文件用法说明。
+- 测试数 34 → 36。
+
+### CI
+
+- `cross-backend-agreement` 增加规则文件场景的四后端逐字节比对。
+- `build-and-test` 在 ubuntu / macOS / windows 上验证 LF 与 CRLF 规则文件
+  输出相同，并断言分号标签被正确保留。
+
 ## [0.9.0] - 2026-12-29
 
 ### 变更

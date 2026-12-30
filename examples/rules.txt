@@ -1,0 +1,15 @@
+# Example ordered rule set for `moon-ipaddr policy`.
+#
+# One rule per line: `allow|deny <cidr,cidr>` with an optional trailing
+# `# label`. The first matching rule decides an address, so rules that a
+# broader earlier rule already covers can never take effect.
+#
+# Audit it with:
+#
+#   moon run cmd -- policy v4 "$(cat examples/rules.txt)"
+
+allow 10.0.0.0/8 # corporate range
+deny 10.1.0.0/16 # DMZ must stay blocked
+allow 10.1.0.0/24 # jump hosts
+deny 192.168.0.0/16 # lab network
+allow 192.168.0.0/24 # lab exception

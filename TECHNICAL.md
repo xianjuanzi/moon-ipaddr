@@ -172,6 +172,38 @@ wasm 与 js 上结果相同，`U128` 的 `hi`/`lo` 拆分因此跨后端可靠�
 本机仍无系统 C 编译器（工具链自带的 tcc 缺少 `ar`，无法完成 native 链接），
 native 后端继续由 CI 的 ubuntu runner 覆盖。
 
+### 4.6 规则文件作为单个多行参数（0.10.0）
+
+0.9.0 的已知边界里写着「CLI 不读取规则文件」。复核时发现这个表述掩盖了一个
+**真实缺陷**：`rule_set_args` 对任何非 `allow` / `deny` 的参数一律按 `;` 切分，
+而整份规则文件正是以单个多行参数的形式传入的。于是行尾标签里的分号
+（例如 `allow 10.0.0.0/8 # corp; internal`）会被当成规则分隔符，
+后半段被解析成一个非法 CIDR：
+
+```
+$ moon run cmd -- policy v4 "$(cat rules.txt)"
+error: invalid CIDR internal: CIDR must be address/prefix
+```
+
+修复方式是让多行参数绕过 `;` 切分、直接交给 `parse_rules`（它本就按行处理），
+单行的两种既有形式（`;` 分隔、action/CIDR 成对）保持不变。
+新增两个常驻测试覆盖：多行参数与分号标签、单行三种形式与悬空 action 报错。
+
+这一改动同时让「读取规则文件」在**不引入文件系统依赖**的前提下成为可用能力：
+
+```bash
+moon run cmd -- policy v4 "$(cat examples/rules.txt)"
+```
+
+为什么不直接在 CLI 里读文件：`moonbitlang/core/async/fs` 只支持 native 与 wasm，
+在 wasm-gc 与 js 上不可用。若在 CLI 内读文件，同一子命令会在四个后端上行为分叉，
+与本项目「四后端输出逐字节一致」的核心声称直接冲突。因此文件读取留在调用方，
+CLI 保持纯函数式。
+
+CI 相应扩展：`cross-backend-agreement` 增加规则文件场景的四后端比对；
+`build-and-test` 在三个平台上验证 LF 与 CRLF 规则文件输出相同，
+并断言分号标签被正确保留。
+
 ## 5. 性能
 
 CLI 端到端计时（含约 0.21s 进程启动开销，取 3 次最小）：
@@ -234,16 +266,25 @@ CLI 端到端计时（含约 0.21s 进程启动开销，取 3 次最小）：
 9. **`IPAddr` / `Network` / `AddrInterval` 的字段仍为只读**（未开放构造），
    外部只能通过 `parse_*` 得到合法值；`IPVersion` 则是 `pub(all)`，
    可直接书写 `V4` / `V6`。
-10. **CLI 不读取规则文件**。`parse_rules` 接受文本，但 MoonBit 核心库当前
-   没有可用的文件系统包，因此 `policy` 子命令只接受命令行参数；
-   规则文件需由调用方读入后传入。
+10. **CLI 本身不打开文件**。`parse_rules` 接受文本，`policy` 子命令只接受
+   命令行参数；规则文件由调用方读入后作为**单个多行参数**传入
+   （`policy v4 "$(cat rules.txt)"`）。这是一个刻意的取舍而非能力缺失：
+   `moonbitlang/core/async/fs` 只支持 native 与 wasm 目标，在 wasm-gc 与 js
+   上不可用，若在 CLI 内读文件就会让同一子命令在四个后端上行为分叉，
+   与本项目「四后端输出逐字节一致」的核心声称冲突。因此文件读取留在
+   调用方（shell 或宿主程序），CLI 保持纯函数式、跨后端一致。
+   多行参数绕过 `;` 切分（见 §4.6），标签中的分号不会被误判为规则分隔符。
 11. **CLI 的 argv 归一化基于路径形状的启发式判断**。`cli_args` 丢弃首个元素
    以及紧随其后、以 `.js` / `.mjs` / `.cjs` 结尾的条目。若某个后端的运行时
    额外注入其他前导参数（例如调试器包裹一层），子命令位置可能偏移。
    该情形在当前四个后端上均未出现，且 CI 会以逐字节比对持续监控。
-12. **native / llvm 后端未在本机实测**。本机缺系统 C 编译器（`cc`/`gcc`/`clang`
-   均无；工具链自带的 tcc 缺少 `ar`，无法完成 native 链接），llvm 后端需 nightly
-   工具链；两者由 CI 的 ubuntu runner 覆盖（`backends` 与 `cross-backend-agreement`）。
+12. **native / llvm 后端未在本机实测**。本机（Windows）缺系统 C 编译器与
+   Windows SDK 头文件（`cc`/`gcc`/`clang` 均无，`windows.h` / `stdint.h` /
+   `stddef.h` 缺失），且工具链自带的 tcc 虽能通过 moon 的编译器探测，
+   却缺 `ar` 归档器与 `libtcc1.a`，无法完成 native 链接；moon 官方在
+   Windows 上的 native 后端要求 MSVC Build Tools + Windows SDK。
+   llvm 后端需 nightly 工具链。两者均由 CI 的 ubuntu runner 覆盖
+   （`backends` 与 `cross-backend-agreement`）。
 
 ## 7. 作为库的可组合性：标准 trait 实现
 
@@ -280,8 +321,8 @@ CLI 端到端计时（含约 0.21s 进程启动开销，取 3 次最小）：
 ## 8. 事实一致性
 
 `README.md`、`CHANGELOG.md`、`DEVELOPMENT_LOG.md`、`INTERNAL_NOTES.md`、
-`DIFFERENTIATION.md` 中的版本号（0.9.0）、测试数（34/34）、
-差分数据（历史 3329 组 + 0.6.0/0.7.0/0.8.0/0.9.0 回归各 1150 组）、CLI 命令数（13）
+`DIFFERENTIATION.md` 中的版本号（0.10.0）、测试数（36/36）、
+差分数据（历史 3329 组 + 0.6.0/0.7.0/0.8.0/0.9.0/0.10.0 回归各 1150 组）、CLI 命令数（13）
 与代码和 CI 保持一致。
 
 `tools/` 下的三个对拍脚本是回归结论的可复现依据。0.8.0 改动了 CLI 的参数分派

@@ -77,6 +77,23 @@ jobs:
           moon run examples/audit > audit.out 2>&1
           diff -u examples/audit.expected.txt audit.out
 
+      # A rule file is handed to the CLI as one multi-line argument. On
+      # Windows the file is checked out with LF, so the CRLF variant is
+      # generated here to keep backing the claim that CRLF rule text parses
+      # identically -- including a `;` inside a trailing label, which must
+      # not be mistaken for a rule separator.
+      - name: Rule files parse identically with LF and CRLF
+        shell: bash
+        run: |
+          set -euo pipefail
+          moon run cmd -- policy v4 "$(cat examples/rules.txt)" > rules-lf.txt 2>&1
+          sed 's/$/\r/' examples/rules.txt > rules-crlf.txt
+          moon run cmd -- policy v4 "$(cat rules-crlf.txt)" > rules-crlf.out 2>&1
+          diff -u rules-lf.txt rules-crlf.out
+          printf 'allow 10.0.0.0/8 # corp; internal\ndeny 10.1.0.0/16 # DMZ\n' > semi.txt
+          moon run cmd -- policy v4 "$(cat semi.txt)" > semi.out 2>&1
+          grep -F 'corp; internal' semi.out
+
   # Every backend the project claims to support is built *and* tested, not
   # just the default one. The js backend returns a different argv shape from
   # `@env.args()` (`[node, script.js, args...]`), which silently broke CLI
@@ -118,11 +135,21 @@ jobs:
           run_all out-wasm-gc.txt wasm-gc
           run_all out-js.txt js
           run_all out-native.txt native
+      # A rule file is passed as one multi-line argument. This path bypasses
+      # the `;` splitting, so it must stay byte-identical across backends too.
+      - name: Capture rule-file output per backend
+        run: |
+          set -euo pipefail
+          for t in wasm wasm-gc js native; do
+            moon run cmd --target "$t" -- policy v4 "$(cat examples/rules.txt)" \
+              > "rules-$t.txt" 2>&1
+          done
       - name: Outputs must be byte-identical across backends
         run: |
           set -euo pipefail
           for t in wasm-gc js native; do
             diff -u out-wasm.txt "out-$t.txt"
+            diff -u rules-wasm.txt "rules-$t.txt"
             echo "wasm vs $t: identical"
           done
 
